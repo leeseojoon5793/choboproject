@@ -43,3 +43,11 @@ def test_newest_first(tmp_path, monkeypatch):
     first = add_memo("reviewer", "u-rev", CASE, "첫 번째", local_db_path=db)
     second = add_memo("reviewer", "u-rev", CASE, "두 번째", local_db_path=db)
     assert [m["memo_id"] for m in list_memos("C001", local_db_path=db)] == [second["memo_id"], first["memo_id"]]
+
+
+
+def test_quality_memo_is_separate_type(tmp_path):
+    db = tmp_path / "memos.json"
+    saved = add_memo("register", "u-reg", CASE, "줄무늬 잡음", memo_type="quality", local_db_path=db)
+    assert saved["type"] == "quality"
+    assert [m["type"] for m in list_memos("C001", local_db_path=db)] == ["quality"]
