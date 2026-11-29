@@ -2,40 +2,12 @@ import json
 
 import streamlit as st
 
+from modules.case_service import list_visible_cases
 from modules.db import get_db_or_none
-from modules.case_service import list_visible_cases, change_status
-from modules.memo import add_memo, list_memos
+from modules.memo_ui import memo_panel
 from modules.paths import get_data_dir
-
-
-STATUS_LABELS = {
-    "received": "검토 대기",
-    "assigned": "담당자 배정",
-    "in_review": "검토 중",
-    "done": "검토 완료",
-    "recheck": "재검토 요청",
-}
-
-
-def get_reviewers(db):
-    if db is None:
-        return {"fake-reviewer": "개발용 검토 담당"}
-
-    reviewers = {}
-
-    try:
-        users = db.collection("users").stream()
-
-        for user in users:
-            data = user.to_dict()
-
-            if data.get("role") == "reviewer":
-                reviewers[user.id] = data.get("name", user.id)
-
-    except Exception as e:
-        st.error(f"검토 담당자 목록을 불러오지 못했습니다: {e}")
-
-    return reviewers
+from modules.status_ui import status_panel
+from modules.ui import format_time, status_text, user_label
 
 
 def get_status_logs(db, case_id):
@@ -90,204 +62,26 @@ def show_case_lists(uid, role):
         st.info("현재 표시할 검토 목록이 없습니다.")
         return
 
-    reviewers = get_reviewers(db)
+    open_case = st.session_state.get("open_case")
 
     for case in cases:
         case_id = case.get("case_id", "unknown")
         status = case.get("status", "received")
 
         with st.expander(
-            f"{case.get('title', case_id)} | {case_id}"
+            f"{case.get('title', case_id)} | {case_id} | {status_text(status)}",
+            expanded=(case_id == open_case)
         ):
             st.write(f"검사 부위: {case.get('body_part', '-')}")
             st.write(f"제조사: {case.get('manufacturer', '-')}")
             st.write(f"모델: {case.get('model', '-')}")
-            st.write(f"상태: {STATUS_LABELS.get(status, status)}")
-            st.write(
-                f"담당자: {reviewers.get(case.get('assignee'), case.get('assignee') or '미배정')}"
-            )
+            st.write(f"등록: {user_label(db, case.get('created_by'))} · {format_time(case.get('created_at'))}")
 
-            if role == "admin" and status == "received":
-                reviewer_ids = list(reviewers.keys())
+            st.subheader("상태")
+            status_panel(db, role, uid, case)
 
-                if reviewer_ids:
-                    selected_uid = st.selectbox(
-                        "검토 담당자 선택",
-                        reviewer_ids,
-                        format_func=lambda x: reviewers[x],
-                        key=f"assignee_{case_id}"
-                    )
-
-                    if st.button(
-                        "담당자 배정",
-                        key=f"assign_{case_id}"
-                    ):
-                        success, message = change_status(
-                            db,
-                            role,
-                            uid,
-                            case_id,
-                            "assigned",
-                            assignee=selected_uid
-                        )
-
-                        if success:
-                            st.success(message)
-                            st.rerun()
-                        else:
-                            st.error(message)
-
-            if role == "reviewer" and status == "assigned":
-                if st.button(
-                    "검토 시작",
-                    key=f"start_{case_id}"
-                ):
-                    success, message = change_status(
-                        db, role, uid, case_id, "in_review"
-                    )
-
-                    if success:
-                        st.success(message)
-                        st.rerun()
-                    else:
-                        st.error(message)
-
-            st.subheader("메모")
-
-            memo_content = st.text_area(
-                "메모 내용",
-                key=f"memo_{case_id}"
-            )
-
-            if st.button(
-                "메모 저장",
-                key=f"save_memo_{case_id}"
-            ):
-                try:
-                    add_memo(
-                        role,
-                        uid,
-                        case,
-                        memo_content,
-                        memo_type="memo",
-                        firestore_client=db
-                    )
-                    st.success("메모가 저장되었습니다.")
-                    st.rerun()
-                except Exception as e:
-                    st.error(str(e))
-
-            st.subheader("검토 소견")
-
-            report_content = st.text_area(
-                "검토 소견 작성",
-                key=f"report_{case_id}"
-            )
-
-            if st.button(
-                "소견 저장",
-                key=f"save_report_{case_id}"
-            ):
-                try:
-                    add_memo(
-                        role,
-                        uid,
-                        case,
-                        report_content,
-                        memo_type="report",
-                        firestore_client=db
-                    )
-                    st.success("검토 소견이 저장되었습니다.")
-                    st.rerun()
-                except Exception as e:
-                    st.error(str(e))
-
-            st.subheader("품질 점검 사유")
-
-            quality_reason = st.text_area(
-                "품질 점검 사유 입력",
-                key=f"quality_reason_{case_id}"
-            )
-
-            if st.button(
-                "품질 점검 사유 저장",
-                key=f"save_quality_{case_id}"
-            ):
-                try:
-                    add_memo(
-                        role,
-                        uid,
-                        case,
-                        f"[품질 점검 사유] {quality_reason}",
-                        memo_type="memo",
-                        firestore_client=db
-                    )
-                    st.success("품질 점검 사유가 저장되었습니다.")
-                    st.rerun()
-                except Exception as e:
-                    st.error(str(e))
-
-            if role == "reviewer" and status == "in_review":
-                recheck_reason = st.text_input(
-                    "재검토 요청 사유",
-                    key=f"recheck_reason_{case_id}"
-                )
-
-                if st.button(
-                    "재검토 요청",
-                    key=f"recheck_{case_id}"
-                ):
-                    success, message = change_status(
-                        db,
-                        role,
-                        uid,
-                        case_id,
-                        "recheck",
-                        reason=recheck_reason
-                    )
-
-                    if success:
-                        st.success(message)
-                        st.rerun()
-                    else:
-                        st.error(message)
-
-                if st.button(
-                    "검토 완료",
-                    key=f"done_{case_id}"
-                ):
-                    success, message = change_status(
-                        db, role, uid, case_id, "done"
-                    )
-
-                    if success:
-                        st.success(message)
-                        st.rerun()
-                    else:
-                        st.error(message)
-
-            st.subheader("저장된 메모 및 소견")
-
-            memos = list_memos(
-                case_id,
-                firestore_client=db
-            )
-
-            if memos:
-                for memo in memos:
-                    memo_type = memo.get("memo_type", "memo")
-                    label = "검토 소견" if memo_type == "report" else "메모"
-
-                    st.write(
-                        f"**{label}**: {memo.get('content', '')}"
-                    )
-
-                    st.caption(
-                        f"작성자: {memo.get('created_by', '-')} | "
-                        f"작성일: {memo.get('created_at', '-')}"
-                    )
-            else:
-                st.info("저장된 메모가 없습니다.")
+            st.subheader("기록")
+            memo_panel(db, role, uid, case)
 
             st.subheader("변경 이력")
 
@@ -296,13 +90,14 @@ def show_case_lists(uid, role):
             if logs:
                 for log in logs:
                     st.write(
-                        f"{log.get('from_status', '-')} → "
-                        f"{log.get('to_status', '-')}"
+                        f"{status_text(log.get('from_status', '-'))} → "
+                        f"{status_text(log.get('to_status', '-'))}"
                     )
 
                     st.caption(
-                        f"변경 사유: {log.get('reason', '-')} | "
-                        f"변경일: {log.get('created_at', '-')}"
+                        f"변경자: {user_label(db, log.get('changed_by'))} | "
+                        f"변경 사유: {log.get('reason') or '-'} | "
+                        f"변경일: {format_time(log.get('created_at'))}"
                     )
             else:
                 st.info("변경 이력이 없습니다.")

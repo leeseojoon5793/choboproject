@@ -2,14 +2,7 @@ import streamlit as st
 
 from modules.case_service import change_status, list_reviewers
 from modules.permissions import TRANSITIONS, can_change_status
-
-STATUS_LABELS = {
-    "received": "접수",
-    "assigned": "배정됨",
-    "in_review": "검토 중",
-    "done": "검토 완료",
-    "recheck": "재검토 요청",
-}
+from modules.ui import STATUS_LABELS, status_badge, status_text, user_label
 
 ACTION_LABELS = {
     ("received", "assigned"): "검토 담당 배정",
@@ -30,14 +23,15 @@ def allowed_actions(role, uid, case) -> list[str]:
 
 
 def status_panel(db, role, uid, case):
-    # 변경 후 st.rerun()을 하면 메시지가 사라져서 session_state에 잠깐 보관
-    msg = st.session_state.pop("status_msg", None)
+    case_id = case["case_id"]
+    # 변경 후 st.rerun()을 하면 메시지가 사라져서 케이스별로 잠깐 보관
+    msg = st.session_state.pop(f"status_msg_{case_id}", None)
     if msg:
-        st.success(msg)
+        st.toast(msg)
 
-    st.write(f"현재 상태: **{STATUS_LABELS.get(case['status'], case['status'])}**")
+    status_badge(case["status"])
     if case.get("assignee"):
-        st.caption(f"검토 담당: {case['assignee']}")
+        st.caption(f"검토 담당: {user_label(db, case['assignee'])}")
 
     actions = allowed_actions(role, uid, case)
     if not actions:
@@ -46,7 +40,7 @@ def status_panel(db, role, uid, case):
 
     for new_status in actions:
         label = ACTION_LABELS[(case["status"], new_status)]
-        with st.form(f"status_{case['case_id']}_{new_status}"):
+        with st.form(f"status_{case_id}_{new_status}"):
             assignee = ""
             reason = ""
             if new_status == "assigned":
@@ -61,10 +55,13 @@ def status_panel(db, role, uid, case):
             submitted = st.form_submit_button(label)
 
         if submitted:
-            ok, result = change_status(db, role, uid, case["case_id"], new_status,
+            ok, result = change_status(db, role, uid, case_id, new_status,
                                        reason=reason, assignee=assignee)
             if ok:
-                st.session_state["status_msg"] = result
+                st.session_state[f"status_msg_{case_id}"] = (
+                    f"{case_id}: {status_text(case['status'])} → {status_text(new_status)}"
+                )
+                st.session_state["open_case"] = case_id
                 st.rerun()
             else:
                 st.error(result)
