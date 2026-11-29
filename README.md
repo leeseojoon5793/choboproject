@@ -19,12 +19,29 @@
 
 ## 데이터
 
-- 출처: TCIA, *Low Dose CT Image and Projection Data (LDCT-and-Projection-data)*
-- DOI: 10.7937/9NPB-2637, 라이선스: CC BY 4.0
-- 사용 범위: Siemens SOMATOM Definition Flash 흉부 케이스
+- 출처: The Cancer Imaging Archive(TCIA), *Low Dose CT Image and Projection Data (LDCT-and-Projection-data)*, Version 8
+- DOI: https://doi.org/10.7937/9npb-2637
+- 라이선스: 흉부·간(복부) 영상은 CC BY 4.0. 두부 영상은 NIH 통제 접근 대상이라 사용하지 않습니다.
+- 사용 범위: Siemens SOMATOM Definition Flash 흉부 케이스. 흉부 저선량 영상은 일반 선량의 10% 수준입니다.
 - 전처리: DICOM → CT 값 변환(RescaleSlope·RescaleIntercept) → 창 설정(center -600, width 1500) → 8비트 PNG 512×512
-- 원본 DICOM과 변환 영상은 용량과 라이선스 때문에 레포에 올리지 않습니다(`.gitignore`의 `raw_dicom/`, `processed_ct/`, `data/`).
+- 원본 DICOM과 변환 영상은 용량 때문에 레포에 올리지 않습니다(`.gitignore`의 `raw_dicom/`, `processed_ct/`, `data/`).
 - 일반 선량 영상은 PSNR 검증 실험에서만 사용하고, 앱 DB에는 저장하지 않습니다.
+
+### 인용과 사사
+
+데이터 인용:
+
+```
+McCollough, C., Chen, B., Holmes III, D., Duan, X., Yu, Z., Yu, L., Leng, S., Fletcher, J. (2020). Low Dose CT Image and Projection Data (LDCT-and-Projection-data) (Version 8) [dataset]. The Cancer Imaging Archive. https://doi.org/10.7937/9npb-2637
+```
+
+사사: 이 프로젝트에서 사용한 데이터는 National Institute of Biomedical Imaging and Bioengineering의 연구비 EB017095, EB017185(Cynthia McCollough, PI) 지원으로 만들어졌습니다.
+
+권장 논문 인용:
+
+```
+Moen, T. R., Chen, B., Holmes, D. R., III, Duan, X., Yu, Z., Yu, L., Leng, S., Fletcher, J. G., & McCollough, C. H. (2020). Low dose CT image and projection dataset. Medical Physics. https://doi.org/10.1002/mp.14594
+```
 
 ## 기술 스택
 
@@ -85,7 +102,7 @@ data_dir = "업로드 영상을 저장할 폴더 (생략하면 data/)"
 | `cases` | 케이스 정보, 상태, 등록자, 검토 담당, 영상 폴더 경로 |
 | `images` | 슬라이스별 파일 경로(상대 경로), 슬라이스 번호 |
 | `process_logs` | 알고리즘, 파라미터, ROI, 결과 경로, 지표 |
-| `memos` | 검토 메모·소견 (수정 없이 추가만) |
+| `memos` | 검토 메모·소견·품질 점검 사유 (수정 없이 추가만) |
 | `status_logs` | 상태 변경 이력 (이전 상태, 다음 상태, 변경자, 사유) |
 
 시간은 UTC `YYYY-MM-DDTHH:MM:SSZ` 형식, 파일 경로는 `data_dir` 기준 상대 경로로 저장합니다.
