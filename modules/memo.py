@@ -7,7 +7,7 @@ from modules.case_repository import get_base_data_dir
 from modules.permissions import can_edit
 
 COLLECTION = "memos"
-MEMO_TYPES = {"memo": "메모", "report": "검토 소견"}
+MEMO_TYPES = {"memo": "메모", "report": "검토 소견", "quality": "품질 점검 사유"}
 MAX_LENGTH = 1000
 
 
