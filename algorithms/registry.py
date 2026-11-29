@@ -17,7 +17,7 @@ ALGORITHMS = {
         "func": median_filter,
         "version": "1.0",
         "params": {
-            "ksize": {"min": 3, "max": 15, "step": 2, "default": 3},
+            "ksize": {"label": "필터 크기", "min": 3, "max": 15, "step": 2, "default": 3},
         },
     },
     "bilateral": {
@@ -25,9 +25,9 @@ ALGORITHMS = {
         "func": bilateral_filter,
         "version": "1.0",
         "params": {
-            "d": {"min": 1, "max": 15, "step": 1, "default": 9},
-            "sigma_color": {"min": 1, "max": 150, "step": 1, "default": 75},
-            "sigma_space": {"min": 1, "max": 150, "step": 1, "default": 75},
+            "d": {"label": "주변 범위", "min": 1, "max": 15, "step": 1, "default": 9},
+            "sigma_color": {"label": "밝기 차이 허용", "min": 1, "max": 150, "step": 1, "default": 75},
+            "sigma_space": {"label": "거리 반영 정도", "min": 1, "max": 150, "step": 1, "default": 75},
         },
     },
     "gaussian": {
@@ -35,7 +35,7 @@ ALGORITHMS = {
         "func": gaussian_filter,
         "version": "1.0",
         "params": {
-            "ksize": {"min": 3, "max": 15, "step": 2, "default": 5},
+            "ksize": {"label": "필터 크기", "min": 3, "max": 15, "step": 2, "default": 5},
         },
     },
     # 다른 팀원 알고리즘은 여기에 같은 모양으로 추가

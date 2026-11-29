@@ -96,3 +96,9 @@ def test_nan_param_rejected():
 
 def test_numpy_int_param_accepted():
     run_algorithm("median", sample_image(), {"ksize": np.int64(5)})
+
+
+@pytest.mark.parametrize("key", list(ALGORITHMS))
+def test_every_param_has_screen_label(key):
+    for name, spec in ALGORITHMS[key]["params"].items():
+        assert spec.get("label"), name
