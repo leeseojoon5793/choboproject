@@ -1,4 +1,4 @@
-"""케이스·슬라이스 뷰어 + 원본·결과 비교 + ROI 분석 + 처리 이력 (역할 C)."""
+"""CT 영상 뷰어: 케이스·슬라이스 선택, 원본·결과 비교, ROI 분석, 처리 이력 (역할 C)."""
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -14,32 +14,41 @@ from modules.process_log import list_process_logs
 from modules.result_image import save_processed_result
 from modules.roi import roi_histogram, roi_stats
 from modules.slice_repository import list_slices
-from modules.viewer_figure import build_compare_figure
+from modules.ui import format_time, status_text, user_label
+from modules.viewer_figure import build_compare_figure, roi_from_box
+
+FIGURE_KEY = "viewer_figure"
+ROI_KEYS = ("x", "y", "w", "h")
 
 uid, role = require_login()
 db = get_db_or_none()
 
-st.title("CT 영상 뷰어")
-
-# ---------- 케이스·슬라이스 선택 ----------
 cases = list_visible_cases(db, role, uid)
 if not cases:
     st.info("볼 수 있는 케이스가 없습니다.")
     st.stop()
 
-case = st.selectbox(
-    "케이스", cases,
-    format_func=lambda c: f"{c['case_id']} · {c.get('title', '')} ({c.get('status', '')})",
-)
+left, right = st.columns([5, 2], gap="large")
 
+# ---------- 케이스 선택 (오른쪽) ----------
+with right:
+    case = st.selectbox(
+        "케이스", cases,
+        format_func=lambda c: f"{c['case_id']} · {c.get('title', '')} ({status_text(c.get('status'))})",
+    )
 slices = list_slices(case["case_id"], firestore_client=db)
 if not slices:
-    st.info("이 케이스에 등록된 슬라이스가 없습니다.")
+    right.info("이 케이스에 등록된 슬라이스가 없습니다.")
     st.stop()
 
-current = st.selectbox(
-    f"슬라이스 (총 {len(slices)}장)", slices, format_func=lambda s: f"{s['slice_index']:03d}"
-)
+# ---------- 왼쪽: 영상 → ROI 통계 한 줄 → 슬라이스 슬라이더 순서로 자리 잡기 ----------
+image_box = left.container()
+stats_box = left.container()
+if len(slices) > 1:
+    position = left.slider("슬라이스", 1, len(slices), 1, key=f"slice_{case['case_id']}")
+else:
+    position = 1
+current = slices[position - 1]
 image_id = current["image_id"]
 
 try:
@@ -49,17 +58,16 @@ except (OSError, ValueError) as e:
     st.stop()
 height, width = original.shape
 
-# ---------- 알고리즘 선택 + 파라미터 ----------
-st.sidebar.header("알고리즘")
-key = st.sidebar.selectbox(
-    "알고리즘", list(ALGORITHMS), format_func=lambda k: ALGORITHMS[k]["label"]
-)
-params = {}
-for name, spec in ALGORITHMS[key]["params"].items():
-    params[name] = st.sidebar.slider(
-        name, min_value=spec["min"], max_value=spec["max"],
-        value=spec["default"], step=spec["step"], key=f"{key}_{name}",
-    )
+# ---------- 필터 선택 (오른쪽) ----------
+with right:
+    key = st.selectbox("필터", list(ALGORITHMS), format_func=lambda k: ALGORITHMS[k]["label"])
+    params = {}
+    with st.expander("필터 세부 설정"):
+        for name, spec in ALGORITHMS[key]["params"].items():
+            params[name] = st.slider(
+                spec.get("label", name), min_value=spec["min"], max_value=spec["max"],
+                value=spec["default"], step=spec["step"], key=f"{key}_{name}",
+            )
 
 try:
     processed = run_algorithm(key, original, params)
@@ -67,82 +75,109 @@ except ValueError as e:
     st.error(str(e))
     st.stop()
 
-# ---------- ROI 입력 ----------
-st.sidebar.header("ROI (픽셀)")
+# ---------- ROI: 영상 위 드래그 → 숫자 입력칸에 반영 ----------
+selection = st.session_state.get(FIGURE_KEY)
+try:
+    boxes = selection["selection"]["box"]
+except (KeyError, TypeError):
+    boxes = []
+if boxes and boxes[-1] != st.session_state.get("roi_box_used"):
+    picked = roi_from_box(boxes[-1], original.shape)
+    if picked is not None:
+        for k in ROI_KEYS:
+            st.session_state[f"roi_{k}"] = picked[k]
+    st.session_state["roi_box_used"] = boxes[-1]
+
+# 처음 열 때는 가운데 64픽셀, 다른 크기 영상으로 바뀌면 범위 안으로 맞춘다
 size = min(64, width, height)
-x = st.sidebar.number_input("x (가로 시작)", 0, width - 1, (width - size) // 2)
-y = st.sidebar.number_input("y (세로 시작)", 0, height - 1, (height - size) // 2)
-w = st.sidebar.number_input("w (폭)", 1, width, size)
-h = st.sidebar.number_input("h (높이)", 1, height, size)
-roi = {"x": int(x), "y": int(y), "w": int(w), "h": int(h)}
+defaults = {"x": (width - size) // 2, "y": (height - size) // 2, "w": size, "h": size}
+limits = {"x": (0, width - 1), "y": (0, height - 1), "w": (1, width), "h": (1, height)}
+for k in ROI_KEYS:
+    low, high = limits[k]
+    st.session_state[f"roi_{k}"] = min(max(st.session_state.get(f"roi_{k}", defaults[k]), low), high)
+
+with right.expander("ROI 직접 입력 (픽셀)"):
+    names = {"x": "가로 시작", "y": "세로 시작", "w": "폭", "h": "높이"}
+    for k in ROI_KEYS:
+        low, high = limits[k]
+        st.number_input(names[k], low, high, key=f"roi_{k}")
+roi = {k: int(st.session_state[f"roi_{k}"]) for k in ROI_KEYS}
 
 try:
     before = roi_stats(original, roi)
     after = roi_stats(processed, roi)
     roi_ok = True
 except ValueError as e:
-    st.warning(f"ROI를 확인해 주세요: {e}")
     roi_ok = False
+    stats_box.warning(f"ROI를 확인해 주세요: {e}")
 
-# ---------- 원본 | 결과 ----------
-fig = build_compare_figure(original, processed, roi if roi_ok else None)
-st.plotly_chart(fig, config={"scrollZoom": True})
-st.caption("휠: 확대·축소 / 드래그: 이동 / 더블클릭: 처음 크기로")
+# ---------- 영상 (왼쪽) ----------
+short_name = ALGORITHMS[key]["label"].split(" (")[0]
+param_text = ", ".join(
+    f"{spec.get('label', name)} {params[name]}" for name, spec in ALGORITHMS[key]["params"].items()
+)
+labels = (
+    f"{case['case_id']} · {position}/{len(slices)} · 원본",
+    f"{short_name} · {param_text}",
+)
+fig = build_compare_figure(original, processed, roi if roi_ok else None, labels=labels)
+image_box.plotly_chart(
+    fig, key=FIGURE_KEY, on_select="rerun", selection_mode="box",
+    config={"scrollZoom": True, "displaylogo": False},
+)
+image_box.caption("드래그: ROI 선택 · 휠: 확대·축소 · 더블클릭: 처음 크기로")
 
-# ---------- ROI 통계 + 히스토그램 ----------
 if roi_ok:
-    st.subheader("ROI 통계")
-    c1, c2, c3 = st.columns(3)
-    c1.metric("평균 (원본 → 결과)", f"{after['mean']:.1f}", f"{after['mean'] - before['mean']:+.1f}")
-    c2.metric("표준편차 (원본 → 결과)", f"{after['std']:.1f}", f"{after['std'] - before['std']:+.1f}")
-    c3.metric("분산 (원본 → 결과)", f"{after['var']:.1f}", f"{after['var'] - before['var']:+.1f}")
-
-    bins = 64
-    hist_before, _ = roi_histogram(original, roi, bins=bins)
-    hist_after, _ = roi_histogram(processed, roi, bins=bins)
-    st.subheader("ROI 밝기 히스토그램")
-    st.line_chart(
-        pd.DataFrame(
-            {"원본": hist_before, "결과": hist_after},
-            index=np.arange(0, 256, 256 // bins),
-        )
+    stats_box.markdown(
+        f"**ROI** 평균 {before['mean']:.1f} → {after['mean']:.1f} · "
+        f"표준편차 {before['std']:.1f} → {after['std']:.1f} · "
+        f"분산 {before['var']:.1f} → {after['var']:.1f}"
     )
+    with left.expander("ROI 밝기 분포"):
+        bins = 64
+        hist_before, _ = roi_histogram(original, roi, bins=bins)
+        hist_after, _ = roi_histogram(processed, roi, bins=bins)
+        st.line_chart(
+            pd.DataFrame({"원본": hist_before, "결과": hist_after}, index=np.arange(0, 256, 256 // bins))
+        )
 
-# ---------- 처리 결과 저장 ----------
+# ---------- 결과 저장 (오른쪽) ----------
+with right:
+    if can_edit(role, uid, case):
+        if st.button("이 결과 저장", disabled=not roi_ok):
+            metrics = {
+                "before": {k: float(v) for k, v in before.items()},
+                "after": {k: float(v) for k, v in after.items()},
+            }
+            try:
+                save_processed_result(
+                    role, uid, case, image_id, key, ALGORITHMS[key]["version"],
+                    params, roi, processed, metrics, firestore_client=db,
+                )
+            except Exception as e:
+                st.error(f"저장하지 못했습니다: {e}")
+            else:
+                st.success("처리 결과를 저장했습니다.")
+    else:
+        st.caption("이 케이스는 보기만 할 수 있습니다.")
+
+# ---------- 이 슬라이스의 처리 이력 (아래) ----------
 st.subheader("처리 이력")
-if can_edit(role, uid, case):
-    if st.button("이 결과 저장", disabled=not roi_ok):
-        metrics = {
-            "before": {k: float(v) for k, v in before.items()},
-            "after": {k: float(v) for k, v in after.items()},
-        }
-        try:
-            save_processed_result(
-                role, uid, case, image_id, key, ALGORITHMS[key]["version"],
-                params, roi, processed, metrics, firestore_client=db,
-            )
-        except Exception as e:
-            st.error(f"저장하지 못했습니다: {e}")
-        else:
-            st.success("처리 결과를 저장했습니다.")
-else:
-    st.caption("이 케이스는 보기만 할 수 있습니다. (저장 권한 없음)")
-
-# ---------- 이 슬라이스의 이전 처리 기록 ----------
 logs = list_process_logs(image_id, firestore_client=db)
 if not logs:
     st.caption("이 슬라이스에 저장된 처리 이력이 없습니다.")
 else:
     rows = []
     for log in logs:
-        label = ALGORITHMS.get(log["algorithm"], {}).get("label", log["algorithm"])
+        algo = ALGORITHMS.get(log["algorithm"], {})
+        specs = algo.get("params", {})
         std_after = log["metrics"].get("after", {}).get("std")
         rows.append({
-            "시각 (UTC)": log["created_at"],
-            "알고리즘": label,
-            "파라미터": ", ".join(f"{k}={v}" for k, v in log["params"].items()),
-            "ROI": str(log["roi"]),
+            "시각": format_time(log["created_at"]),
+            "필터": algo.get("label", log["algorithm"]),
+            "설정": ", ".join(f"{specs.get(k, {}).get('label', k)} {v}" for k, v in log["params"].items()),
+            "ROI": "x{x} y{y} · {w}×{h}".format(**log["roi"]) if log.get("roi") else "-",
             "결과 표준편차": None if std_after is None else round(std_after, 2),
-            "실행자": log["run_by"],
+            "실행자": user_label(db, log["run_by"]),
         })
     st.dataframe(pd.DataFrame(rows), hide_index=True)

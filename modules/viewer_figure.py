@@ -1,4 +1,6 @@
 """원본·결과 비교용 Plotly 그림 (역할 C)."""
+import math
+
 import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
@@ -7,13 +9,14 @@ GRAY = [[0, "black"], [1, "white"]]
 
 
 def build_compare_figure(
-    original: np.ndarray, processed: np.ndarray, roi: dict | None = None
+    original: np.ndarray, processed: np.ndarray, roi: dict | None = None,
+    labels: tuple[str, str] = ("원본", "결과"),
 ) -> go.Figure:
-    """원본과 결과를 나란히 그린다. 두 칸은 확대·이동이 같이 움직이고, ROI가 있으면 빨간 사각형을 그린다."""
-    fig = make_subplots(
-        rows=1, cols=2, shared_xaxes="all", shared_yaxes="all",
-        subplot_titles=("원본", "결과"), horizontal_spacing=0.03,
-    )
+    """원본과 결과를 나란히 그린다. 두 칸은 확대·이동이 같이 움직이고, ROI가 있으면 빨간 사각형을 그린다.
+
+    labels는 각 영상 왼쪽 위 모서리에 작게 쓰는 글자다. (케이스·슬라이스·필터 정보)
+    """
+    fig = make_subplots(rows=1, cols=2, shared_xaxes="all", shared_yaxes="all", horizontal_spacing=0.01)
     for col, img in enumerate((original, processed), start=1):
         fig.add_trace(
             go.Heatmap(
@@ -30,9 +33,33 @@ def build_compare_figure(
                 x1=roi["x"] + roi["w"] - 0.5, y1=roi["y"] + roi["h"] - 0.5,
                 line=dict(color="red", width=2), row=1, col=col,
             )
-    # 영상은 위가 0행이라 y축을 뒤집고, 픽셀이 정사각형으로 보이게 비율을 고정
+        axis = "" if col == 1 else str(col)
+        fig.add_annotation(
+            text=labels[col - 1], xref=f"x{axis} domain", yref=f"y{axis} domain",
+            x=0.01, y=0.99, xanchor="left", yanchor="top", showarrow=False,
+            font=dict(size=12, color="#e0e0e0"), bgcolor="rgba(0,0,0,0.5)",
+        )
+    # 영상은 위가 0행이라 y축을 뒤집고, 픽셀이 정사각형으로 보이게 비율을 고정. 축과 눈금은 숨긴다
     fig.update_yaxes(autorange="reversed", scaleanchor="x", scaleratio=1)
-    fig.update_xaxes(constrain="domain")
-    fig.update_yaxes(constrain="domain")
-    fig.update_layout(height=520, margin=dict(l=10, r=10, t=40, b=10), dragmode="pan")
+    fig.update_xaxes(constrain="domain", visible=False)
+    fig.update_yaxes(constrain="domain", visible=False)
+    fig.update_layout(
+        height=460, margin=dict(l=0, r=0, t=0, b=0), dragmode="select",
+        paper_bgcolor="black", plot_bgcolor="black",
+    )
     return fig
+
+
+def roi_from_box(box: dict, shape: tuple) -> dict | None:
+    """마우스로 그린 박스(x, y 범위)를 영상 안쪽 정수 ROI로 바꾼다. 너비나 높이가 0이면 None."""
+    height, width = shape
+    x0, x1 = sorted(box["x"])
+    y0, y1 = sorted(box["y"])
+    # 픽셀 i는 i-0.5 ~ i+0.5 칸이라서, 0.5를 더한 뒤 내림하면 칸 번호가 된다 (빨간 사각형 그리기의 반대)
+    left = max(0, math.floor(x0 + 0.5))
+    right = min(width, math.floor(x1 + 0.5))
+    top = max(0, math.floor(y0 + 0.5))
+    bottom = min(height, math.floor(y1 + 0.5))
+    if right - left < 1 or bottom - top < 1:
+        return None
+    return {"x": left, "y": top, "w": right - left, "h": bottom - top}
