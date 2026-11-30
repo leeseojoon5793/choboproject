@@ -6,11 +6,6 @@ from modules.recommendation_ui import show_recommendation
 
 st.set_page_config(page_title=APP_NAME, layout="wide")
 
-# 로그인 전이면 로그인 화면만 보여주고 멈춤. 사용자 카드는 각 페이지의 require_login()이 그림
-if "uid" not in st.session_state:
-    require_login()
-role = st.session_state["role"]
-
 
 def case_list_page():
     uid, role = require_login()
@@ -34,4 +29,10 @@ MENUS = {
     "admin": [case_list, register, viewer, recommend],
 }
 
-st.navigation(MENUS[role]).run()
+# 로그인 전에는 메뉴를 숨긴 채 전체 페이지를 등록함. 각 페이지의 require_login()이 로그인 화면만 보여주고,
+# /viewer 같은 주소에서 새로고침해도 로그인 후 그 페이지로 바로 돌아옴
+# (st.navigation을 아예 안 부르면 pages/ 폴더가 사이드바에 자동으로 떠서 이렇게 함)
+if "uid" not in st.session_state:
+    st.navigation(MENUS["admin"], position="hidden").run()
+else:
+    st.navigation(MENUS[st.session_state["role"]]).run()
