@@ -2,11 +2,43 @@ import streamlit as st
 import numpy as np
 import cv2
 
+from algorithms.auto_roi import find_flat_roi
 from algorithms.recommend import (
     recommend_settings,
     apply_candidate,
     generate_candidates
 )
+
+
+def initialize_flat_roi(img, file_id):
+    if st.session_state.get("flat_roi_file_id") == file_id:
+        return
+
+    height, width = img.shape
+
+    try:
+        flat_roi = find_flat_roi(img)
+        auto_failed = False
+        auto_error = None
+
+    except ValueError as e:
+        flat_roi = {
+            "x": 0,
+            "y": 0,
+            "w": min(30, width),
+            "h": min(30, height)
+        }
+        auto_failed = True
+        auto_error = str(e)
+
+    st.session_state["flat_x"] = flat_roi["x"]
+    st.session_state["flat_y"] = flat_roi["y"]
+    st.session_state["flat_w"] = flat_roi["w"]
+    st.session_state["flat_h"] = flat_roi["h"]
+
+    st.session_state["flat_roi_file_id"] = file_id
+    st.session_state["flat_roi_auto_failed"] = auto_failed
+    st.session_state["flat_roi_auto_error"] = auto_error
 
 
 def show_roi_inputs(img):
@@ -18,12 +50,22 @@ def show_roi_inputs(img):
     st.subheader("관심 영역(ROI) 설정")
 
     st.write(
-        "평평한 영역, 병변 영역, 주변 영역의 "
-        "좌표를 각각 입력해 주세요."
+        "평평한 영역은 자동으로 탐색됩니다. "
+        "병변 영역과 주변 영역은 직접 입력해 주세요."
     )
 
+    if st.session_state.get("flat_roi_auto_failed", False):
+        st.warning(
+            "평평한 영역을 자동으로 찾지 못했습니다. "
+            "기본 위치 (0, 0)를 사용합니다."
+        )
+
+        error_message = st.session_state.get("flat_roi_auto_error")
+        if error_message:
+            st.caption(f"탐색 실패 사유: {error_message}")
+
     roi_configs = [
-        ("평평한 영역", "flat", 0, 0),
+        ("평평한 영역", "flat", None, None),
         ("병변 영역", "lesion", width // 3, height // 3),
         ("주변 영역", "background", (width * 2) // 3, (height * 2) // 3)
     ]
@@ -36,38 +78,70 @@ def show_roi_inputs(img):
         col1, col2 = st.columns(2)
 
         with col1:
-            x = st.number_input(
-                f"{label} X 좌표",
-                min_value=0,
-                max_value=width - 1,
-                value=min(default_x, width - 1),
-                key=f"{key}_x"
-            )
+            if key == "flat":
+                x = st.number_input(
+                    f"{label} X 좌표",
+                    min_value=0,
+                    max_value=width - 1,
+                    key="flat_x"
+                )
 
-            w = st.number_input(
-                f"{label} 폭",
-                min_value=1,
-                max_value=width,
-                value=roi_width,
-                key=f"{key}_w"
-            )
+                w = st.number_input(
+                    f"{label} 폭",
+                    min_value=1,
+                    max_value=width,
+                    key="flat_w"
+                )
+
+            else:
+                x = st.number_input(
+                    f"{label} X 좌표",
+                    min_value=0,
+                    max_value=width - 1,
+                    value=min(default_x, width - 1),
+                    key=f"{key}_x"
+                )
+
+                w = st.number_input(
+                    f"{label} 폭",
+                    min_value=1,
+                    max_value=width,
+                    value=roi_width,
+                    key=f"{key}_w"
+                )
 
         with col2:
-            y = st.number_input(
-                f"{label} Y 좌표",
-                min_value=0,
-                max_value=height - 1,
-                value=min(default_y, height - 1),
-                key=f"{key}_y"
-            )
+            if key == "flat":
+                y = st.number_input(
+                    f"{label} Y 좌표",
+                    min_value=0,
+                    max_value=height - 1,
+                    key="flat_y"
+                )
 
-            h = st.number_input(
-                f"{label} 높이",
-                min_value=1,
-                max_value=height,
-                value=roi_height,
-                key=f"{key}_h"
-            )
+                h = st.number_input(
+                    f"{label} 높이",
+                    min_value=1,
+                    max_value=height,
+                    key="flat_h"
+                )
+
+            else:
+                y = st.number_input(
+                    f"{label} Y 좌표",
+                    min_value=0,
+                    max_value=height - 1,
+                    value=min(default_y, height - 1),
+                    key=f"{key}_y"
+                )
+
+                h = st.number_input(
+                    f"{label} 높이",
+                    min_value=1,
+                    max_value=height,
+                    value=roi_height,
+                    key=f"{key}_h"
+                )
 
         rois[key] = {
             "x": int(x),
@@ -84,6 +158,46 @@ def show_roi_inputs(img):
         rois["lesion"],
         rois["background"]
     )
+
+
+def draw_roi_overlay(img, flat_roi, lesion_roi, background_roi):
+    overlay = cv2.cvtColor(img, cv2.COLOR_GRAY2RGB)
+
+    roi_configs = [
+        ("평평한 영역", flat_roi, (0, 255, 0)),
+        ("병변 영역", lesion_roi, (255, 0, 0)),
+        ("주변 영역", background_roi, (0, 165, 255))
+    ]
+
+    for label, roi, color in roi_configs:
+        x = roi["x"]
+        y = roi["y"]
+        w = roi["w"]
+        h = roi["h"]
+
+        if x + w > img.shape[1] or y + h > img.shape[0]:
+            continue
+
+        cv2.rectangle(
+            overlay,
+            (x, y),
+            (x + w - 1, y + h - 1),
+            color,
+            2
+        )
+
+        cv2.putText(
+            overlay,
+            label,
+            (x, max(y - 7, 15)),
+            cv2.FONT_HERSHEY_SIMPLEX,
+            0.45,
+            color,
+            1,
+            cv2.LINE_AA
+        )
+
+    return overlay
 
 
 def show_recommendation():
@@ -118,6 +232,8 @@ def show_recommendation():
         st.error("이미지를 불러올 수 없습니다.")
         return
 
+    initialize_flat_roi(img, uploaded_file.file_id)
+
     st.subheader("업로드한 영상")
 
     st.image(
@@ -133,6 +249,21 @@ def show_recommendation():
     st.divider()
 
     flat_roi, lesion_roi, background_roi = show_roi_inputs(img)
+
+    overlay = draw_roi_overlay(
+        img,
+        flat_roi,
+        lesion_roi,
+        background_roi
+    )
+
+    st.subheader("ROI 위치 확인")
+
+    st.image(
+        overlay,
+        caption="평평한 영역(초록색) · 병변 영역(빨간색) · 주변 영역(주황색)",
+        clamp=True
+    )
 
     st.divider()
 
