@@ -1,3 +1,4 @@
+```python
 import streamlit as st
 import numpy as np
 import cv2
@@ -361,7 +362,13 @@ def show_recommendation():
                 st.dataframe(
                     results,
                     use_container_width=True,
-                    hide_index=True
+                    hide_index=True,
+                    column_config={
+                        "설정": st.column_config.TextColumn(
+                            "설정",
+                            width="large"
+                        )
+                    }
                 )
 
             st.caption(
@@ -371,3 +378,4 @@ def show_recommendation():
 
         except ValueError as e:
             st.error(f"품질 평가 오류: {e}")
+```
