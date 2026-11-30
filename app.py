@@ -18,8 +18,8 @@ def recommend_page():
 
 
 case_list = st.Page(case_list_page, title="케이스 목록", icon=":material/list:", default=True)
-register = st.Page("pages/register.py", title="케이스 등록", icon=":material/upload_file:")
-viewer = st.Page("pages/viewer.py", title="영상 판독", icon=":material/image:")
+register = st.Page("views/register.py", title="케이스 등록", icon=":material/upload_file:")
+viewer = st.Page("views/viewer.py", title="영상 판독", icon=":material/image:")
 recommend = st.Page(recommend_page, title="필터 추천", icon=":material/auto_awesome:")
 
 # 역할별로 필요한 메뉴만 보여줌 (권한 검사는 각 페이지와 함수 안에서 따로 함)
@@ -31,7 +31,7 @@ MENUS = {
 
 # 로그인 전에는 메뉴를 숨긴 채 전체 페이지를 등록함. 각 페이지의 require_login()이 로그인 화면만 보여주고,
 # /viewer 같은 주소에서 새로고침해도 로그인 후 그 페이지로 바로 돌아옴
-# (st.navigation을 아예 안 부르면 pages/ 폴더가 사이드바에 자동으로 떠서 이렇게 함)
+# 화면 파일 폴더를 pages/라고 하면 Streamlit이 사이드바 메뉴를 자동으로 만들어서 views/로 둠
 if "uid" not in st.session_state:
     st.navigation(MENUS["admin"], position="hidden").run()
 else:

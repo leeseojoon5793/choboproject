@@ -56,7 +56,7 @@ Moen, T. R., Chen, B., Holmes, D. R., III, Duan, X., Yu, Z., Yu, L., Leng, S., F
 
 ```
 app.py            메인 화면
-pages/            추가 화면 (Streamlit 멀티 페이지)
+views/            등록·판독 화면 (app.py의 st.navigation에 등록)
 modules/          로그인, 권한, 케이스 저장·검색, 상태 변경, ROI
 algorithms/       필터, CLAHE, Canny, Otsu, 화질 지표
 tests/            pytest 테스트

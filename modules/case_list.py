@@ -80,7 +80,7 @@ def show_case_lists(uid, role):
             
             if st.button("영상 보기", key=f"view_{case_id}", icon=":material/image:"):
                 st.session_state["selected_case_id"] = case_id
-                st.switch_page("pages/viewer.py")
+                st.switch_page("views/viewer.py")
 
             st.subheader("상태")
             status_panel(db, role, uid, case)
