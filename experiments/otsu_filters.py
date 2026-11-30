@@ -4,7 +4,8 @@
 일반 선량(full)을 Otsu로 이진화한 결과와 얼마나 같은지 잰다.
 - Dice: 두 마스크가 겹치는 정도. 1이면 완전히 같다
 - 다른 픽셀(%): 정답 마스크와 값이 다른 픽셀 비율
-- 덩어리 수: 흰 영역 덩어리 개수. 잡음이 많으면 작은 점이 많이 생겨 늘어난다
+- 덩어리 수: 흰 영역 덩어리 개수. 줄어들면 잡음 점이 줄었다는 뜻이다.
+  일반 선량에도 잡음 점이 남아 있으므로 일반 선량 개수와 비교하거나 순위 근거로 쓰지 않는다
 '처리 안 함'은 저선량을 그대로 이진화한 결과다.
 
 실행 (레포 폴더에서):
@@ -57,7 +58,6 @@ def main(folder: Path) -> None:
         rows.append((setting_name(key, params), *compare(results, answers)))
 
     rows.sort(key=lambda r: r[1], reverse=True)
-    print(f"\n일반 선량 Otsu 결과의 평균 덩어리 수: {np.mean([count_blobs(a) for a in answers]):.0f}")
     print(f"\n{'설정':<40}{'Dice':>10}{'다른 픽셀(%)':>14}{'덩어리 수':>12}")
     for name, d, diff, blobs in rows:
         print(f"{name:<40}{d:>10.4f}{diff:>14.2f}{blobs:>12.0f}")
