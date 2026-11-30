@@ -65,9 +65,11 @@ def main(folder: Path) -> None:
         values, times = [], []
         for low_path, full_path in pairs:
             low, full = load(low_path), load(full_path)
+            run_algorithm(key, low, params)  # 첫 실행은 준비 시간이 섞여서 버림
             start = time.perf_counter()
-            out = run_algorithm(key, low, params)
-            times.append((time.perf_counter() - start) * 1000)
+            for _ in range(5):
+                out = run_algorithm(key, low, params)
+            times.append((time.perf_counter() - start) * 1000 / 5)
             values.append(psnr(full, out))
         rows.append((setting_name(key, params), float(np.mean(values)), float(np.mean(times))))
 
