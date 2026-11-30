@@ -77,6 +77,11 @@ def show_case_lists(uid, role):
             st.write(f"모델: {case.get('model', '-')}")
             st.write(f"등록: {user_label(db, case.get('created_by'))} · {format_time(case.get('created_at'))}")
 
+            
+            if st.button("영상 보기", key=f"view_{case_id}", icon=":material/image:"):
+                st.session_state["selected_case_id"] = case_id
+                st.switch_page("pages/viewer.py")
+
             st.subheader("상태")
             status_panel(db, role, uid, case)
 
