@@ -1,6 +1,7 @@
 import streamlit as st
 import numpy as np
 import cv2
+import plotly.graph_objects as go
 
 from algorithms.recommend import (
     recommend_settings,
@@ -15,13 +16,6 @@ def show_roi_inputs(img):
     roi_width = min(30, width)
     roi_height = min(30, height)
 
-    st.subheader("관심 영역(ROI) 설정")
-
-    st.write(
-        "평평한 영역, 병변 영역, 주변 영역의 "
-        "좌표를 각각 입력해 주세요."
-    )
-
     roi_configs = [
         ("평평한 영역", "flat", 0, 0),
         ("병변 영역", "lesion", width // 3, height // 3),
@@ -30,54 +24,58 @@ def show_roi_inputs(img):
 
     rois = {}
 
-    for label, key, default_x, default_y in roi_configs:
-        st.markdown(f"**{label}**")
+    with st.expander("ROI 위치 조정"):
+        st.caption("분석할 영역의 위치와 크기를 조정할 수 있습니다.")
 
-        col1, col2 = st.columns(2)
+        for label, key, default_x, default_y in roi_configs:
+            st.markdown(f"**{label}**")
 
-        with col1:
-            x = st.number_input(
-                f"{label} X 좌표",
-                min_value=0,
-                max_value=width - 1,
-                value=min(default_x, width - 1),
-                key=f"{key}_x"
-            )
+            col1, col2 = st.columns(2)
 
-            w = st.number_input(
-                f"{label} 폭",
-                min_value=1,
-                max_value=width,
-                value=roi_width,
-                key=f"{key}_w"
-            )
+            with col1:
+                x = st.number_input(
+                    f"{label} X 좌표",
+                    min_value=0,
+                    max_value=width - 1,
+                    value=min(default_x, width - 1),
+                    key=f"{key}_x"
+                )
 
-        with col2:
-            y = st.number_input(
-                f"{label} Y 좌표",
-                min_value=0,
-                max_value=height - 1,
-                value=min(default_y, height - 1),
-                key=f"{key}_y"
-            )
+                w = st.number_input(
+                    f"{label} 폭",
+                    min_value=1,
+                    max_value=width,
+                    value=roi_width,
+                    key=f"{key}_w"
+                )
 
-            h = st.number_input(
-                f"{label} 높이",
-                min_value=1,
-                max_value=height,
-                value=roi_height,
-                key=f"{key}_h"
-            )
+            with col2:
+                y = st.number_input(
+                    f"{label} Y 좌표",
+                    min_value=0,
+                    max_value=height - 1,
+                    value=min(default_y, height - 1),
+                    key=f"{key}_y"
+                )
 
-        rois[key] = {
-            "x": int(x),
-            "y": int(y),
-            "w": int(w),
-            "h": int(h)
-        }
+                h = st.number_input(
+                    f"{label} 높이",
+                    min_value=1,
+                    max_value=height,
+                    value=roi_height,
+                    key=f"{key}_h"
+                )
 
-        if x + w > width or y + h > height:
-            st.error(f"{label} ROI가 영상 범위를 벗어났습니다.")
+            if x + w > width or y + h > height:
+                st.error(f"{label} ROI가 영상 범위를 벗어났습니다.")
+                return None, None, None
+
+            rois[key] = {
+                "x": int(x),
+                "y": int(y),
+                "w": int(w),
+                "h": int(h)
+            }
 
     return (
         rois["flat"],
@@ -86,12 +84,85 @@ def show_roi_inputs(img):
     )
 
 
+def show_roi_image(img, flat_roi, lesion_roi, background_roi):
+    colors = {
+        "flat": "#00BFFF",
+        "lesion": "#FF4444",
+        "background": "#00CC66"
+    }
+
+    labels = {
+        "flat": "평평한 영역",
+        "lesion": "병변 영역",
+        "background": "주변 영역"
+    }
+
+    fig = go.Figure()
+
+    fig.add_trace(
+        go.Heatmap(
+            z=img,
+            colorscale="Gray",
+            showscale=False,
+            hoverinfo="skip"
+        )
+    )
+
+    for key, roi in [
+        ("flat", flat_roi),
+        ("lesion", lesion_roi),
+        ("background", background_roi)
+    ]:
+        fig.add_shape(
+            type="rect",
+            x0=roi["x"],
+            y0=roi["y"],
+            x1=roi["x"] + roi["w"],
+            y1=roi["y"] + roi["h"],
+            line=dict(color=colors[key], width=2),
+            fillcolor="rgba(0,0,0,0)"
+        )
+
+        fig.add_annotation(
+            x=roi["x"],
+            y=roi["y"],
+            text=labels[key],
+            showarrow=False,
+            font=dict(color=colors[key], size=11),
+            xanchor="left",
+            yanchor="bottom"
+        )
+
+    fig.update_layout(
+        height=480,
+        margin=dict(l=0, r=0, t=10, b=0),
+        paper_bgcolor="black",
+        plot_bgcolor="black",
+        showlegend=False,
+        xaxis=dict(
+            visible=False,
+            range=[0, img.shape[1]],
+            constrain="domain"
+        ),
+        yaxis=dict(
+            visible=False,
+            range=[img.shape[0], 0],
+            scaleanchor="x"
+        )
+    )
+
+    st.plotly_chart(
+        fig,
+        use_container_width=True,
+        config={"displayModeBar": False}
+    )
+
+
 def show_recommendation():
     st.header("영상 품질 알고리즘 추천")
 
-    st.write(
-        "CT 영상을 업로드하고 ROI를 설정하면 "
-        "잡음 감소율과 경계 보존율을 기준으로 "
+    st.caption(
+        "CT 영상의 잡음 감소율과 경계 보존율을 분석하여 "
         "적합한 필터를 추천합니다."
     )
 
@@ -118,66 +189,80 @@ def show_recommendation():
         st.error("이미지를 불러올 수 없습니다.")
         return
 
-    st.subheader("업로드한 영상")
+    left, right = st.columns([5, 4])
 
-    st.image(
-        img,
-        caption="입력 CT 영상",
-        clamp=True
-    )
+    with left:
+        st.subheader("CT 영상")
 
-    st.caption(
-        f"영상 크기: 가로 {img.shape[1]}px × 세로 {img.shape[0]}px"
-    )
+        flat_roi, lesion_roi, background_roi = show_roi_inputs(img)
 
-    st.divider()
+        if flat_roi is None:
+            return
 
-    flat_roi, lesion_roi, background_roi = show_roi_inputs(img)
+        show_roi_image(
+            img,
+            flat_roi,
+            lesion_roi,
+            background_roi
+        )
 
-    st.divider()
+        st.caption(
+            f"영상 크기: {img.shape[1]} × {img.shape[0]} px"
+        )
 
-    st.subheader("알고리즘 파라미터 실험")
+        st.markdown(
+            """
+            🔵 평평한 영역　 🔴 병변 영역　 🟢 주변 영역
+            """
+        )
 
-    median_ksizes = st.multiselect(
-        "Median 커널 크기",
-        options=[3, 5, 7, 9],
-        default=[3, 5, 7]
-    )
+    with right:
+        st.subheader("알고리즘 추천")
 
-    gaussian_ksizes = st.multiselect(
-        "Gaussian 커널 크기",
-        options=[3, 5, 7, 9],
-        default=[3, 5, 7]
-    )
+        with st.expander("고급 설정"):
+            median_ksizes = st.multiselect(
+                "Median 필터 크기",
+                options=[3, 5, 7, 9],
+                default=[3, 5, 7],
+                key="median_ksizes"
+            )
 
-    st.write("Bilateral 필터 설정")
+            gaussian_ksizes = st.multiselect(
+                "Gaussian 필터 크기",
+                options=[3, 5, 7, 9],
+                default=[3, 5, 7],
+                key="gaussian_ksizes"
+            )
 
-    bilateral_d = st.slider(
-        "필터 크기 (d)",
-        min_value=1,
-        max_value=15,
-        value=9,
-        step=2
-    )
+            st.markdown("**Bilateral 필터 설정**")
 
-    bilateral_sigma_color = st.slider(
-        "색상 강도 (sigmaColor)",
-        min_value=10,
-        max_value=150,
-        value=75
-    )
+            bilateral_d = st.slider(
+                "필터 크기",
+                min_value=1,
+                max_value=15,
+                value=9,
+                step=2,
+                key="bilateral_d"
+            )
 
-    bilateral_sigma_space = st.slider(
-        "공간 강도 (sigmaSpace)",
-        min_value=10,
-        max_value=150,
-        value=75
-    )
+            bilateral_sigma_color = st.slider(
+                "색상 강도",
+                min_value=10,
+                max_value=150,
+                value=75,
+                key="bilateral_sigma_color"
+            )
 
-    if st.button("파라미터 실험 및 추천 실행"):
+            bilateral_sigma_space = st.slider(
+                "공간 강도",
+                min_value=10,
+                max_value=150,
+                value=75,
+                key="bilateral_sigma_space"
+            )
 
         if not median_ksizes and not gaussian_ksizes:
-            st.error("최소 하나의 필터 커널 크기를 선택해 주세요.")
+            st.error("최소 하나의 Median 또는 Gaussian 필터를 선택해 주세요.")
             return
 
         try:
@@ -193,21 +278,41 @@ def show_recommendation():
                 bilateral_sigma_space=bilateral_sigma_space
             )
 
-            st.success("파라미터 실험이 완료되었습니다!")
-
-            st.subheader("실험 결과")
-
-            st.dataframe(
-                results,
-                use_container_width=True
-            )
+            if not results:
+                st.error("추천 결과가 없습니다.")
+                return
 
             best = results[0]
 
-            st.success(
-                f"가장 높은 점수의 설정: {best['설정']} "
-                f"(점수: {best['점수']})"
+            st.success("추천 분석이 완료되었습니다.")
+
+            st.metric(
+                "추천 알고리즘",
+                best["설정"]
             )
+
+            st.metric(
+                "추천 점수",
+                f"{best['점수']:.2f}점"
+            )
+
+            st.divider()
+
+            st.markdown("**품질 평가 결과**")
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                st.metric(
+                    "잡음 감소율",
+                    f"{best['잡음 감소율'] * 100:.2f}%"
+                )
+
+            with col2:
+                st.metric(
+                    "경계 보존율",
+                    f"{best['경계 보존율'] * 100:.2f}%"
+                )
 
             candidates = generate_candidates(
                 tuple(median_ksizes),
@@ -227,38 +332,22 @@ def show_recommendation():
                 best_candidate
             )
 
-            st.subheader("추천 설정 적용 결과")
+            st.divider()
 
-            col1, col2 = st.columns(2)
+            st.markdown("**추천 필터 적용 결과**")
 
-            with col1:
-                st.image(
-                    img,
-                    caption="처리 전 영상",
-                    clamp=True
-                )
+            st.image(
+                best_img,
+                caption="추천 필터 적용 영상",
+                clamp=True,
+                use_container_width=True
+            )
 
-            with col2:
-                st.image(
-                    best_img,
-                    caption="추천 필터 적용 영상",
-                    clamp=True
-                )
-
-            st.subheader("추천 품질 지표")
-
-            col1, col2 = st.columns(2)
-
-            with col1:
-                st.metric(
-                    "잡음 감소율",
-                    f"{best['잡음 감소율'] * 100:.2f}%"
-                )
-
-            with col2:
-                st.metric(
-                    "경계 보존율",
-                    f"{best['경계 보존율'] * 100:.2f}%"
+            with st.expander("전체 알고리즘 비교"):
+                st.dataframe(
+                    results,
+                    use_container_width=True,
+                    hide_index=True
                 )
 
             st.caption(
