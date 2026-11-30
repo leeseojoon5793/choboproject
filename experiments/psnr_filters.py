@@ -5,7 +5,7 @@
 '처리 안 함'은 저선량 그대로의 PSNR이라, 이보다 높아야 필터가 도움이 된 것이다.
 
 실행 (레포 폴더에서):
-    PYTHONPATH=. uv run python experiments/psnr_filters.py data/demo_pngs
+    uv run python -m experiments.psnr_filters data/demo_pngs
 영상은 data/ 아래(.gitignore)에만 두고 레포에 올리지 않는다.
 """
 import sys
@@ -81,5 +81,5 @@ def main(folder: Path) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("사용법: PYTHONPATH=. uv run python experiments/psnr_filters.py <low/full PNG 폴더>")
+        sys.exit("사용법: uv run python -m experiments.psnr_filters <low/full PNG 폴더>")
     main(Path(sys.argv[1]))
