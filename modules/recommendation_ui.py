@@ -246,7 +246,7 @@ def show_recommendation():
             )
 
             bilateral_sigma_color = st.slider(
-                "색상 강도",
+                "밝기 차이 허용",
                 min_value=10,
                 max_value=150,
                 value=75,
@@ -254,7 +254,7 @@ def show_recommendation():
             )
 
             bilateral_sigma_space = st.slider(
-                "공간 강도",
+                "거리 반영 정도",
                 min_value=10,
                 max_value=150,
                 value=75,
@@ -284,11 +284,31 @@ def show_recommendation():
 
             best = results[0]
 
+            candidates = generate_candidates(
+                tuple(median_ksizes),
+                tuple(gaussian_ksizes),
+                bilateral_d,
+                bilateral_sigma_color,
+                bilateral_sigma_space
+            )
+
+            best_candidate = next(
+                candidate for candidate in candidates
+                if candidate["이름"] == best["설정"]
+            )
+
+            if best_candidate["filter"] == "bilateral":
+                display_name = (
+                    f"양측 필터 · 주변 범위 {best_candidate['d']}"
+                )
+            else:
+                display_name = best["설정"]
+
             st.success("추천 분석이 완료되었습니다.")
 
             st.metric(
                 "추천 알고리즘",
-                best["설정"]
+                display_name
             )
 
             st.metric(
@@ -314,18 +334,12 @@ def show_recommendation():
                     f"{best['경계 보존율'] * 100:.2f}%"
                 )
 
-            candidates = generate_candidates(
-                tuple(median_ksizes),
-                tuple(gaussian_ksizes),
-                bilateral_d,
-                bilateral_sigma_color,
-                bilateral_sigma_space
-            )
-
-            best_candidate = next(
-                candidate for candidate in candidates
-                if candidate["이름"] == best["설정"]
-            )
+            if best["경계 보존율"] > 1.0:
+                st.info(
+                    "경계 보존율이 100%를 초과했습니다. "
+                    "필터 적용 후 경계 대비가 처리 전보다 "
+                    "커졌다는 뜻입니다."
+                )
 
             best_img = apply_candidate(
                 img,
