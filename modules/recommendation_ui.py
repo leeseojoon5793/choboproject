@@ -361,7 +361,13 @@ def show_recommendation():
                 st.dataframe(
                     results,
                     use_container_width=True,
-                    hide_index=True
+                    hide_index=True,
+                    column_config={
+                        "설정": st.column_config.TextColumn(
+                            "설정",
+                            width="large"
+                        )
+                    }
                 )
 
             st.caption(
