@@ -7,7 +7,7 @@ from modules.db import get_db_or_none
 from modules.memo_ui import memo_panel
 from modules.paths import get_data_dir
 from modules.status_ui import status_panel
-from modules.ui import format_time, status_text, user_label
+from modules.ui import STATUS_LABELS, format_time, status_text, user_label
 
 
 def get_status_logs(db, case_id):
@@ -52,85 +52,139 @@ def get_status_logs(db, case_id):
         return []
 
 
+WAITING = ("received", "assigned", "in_review", "recheck")
+STATUS_ORDER = ("received", "assigned", "in_review", "recheck", "done")
+
+
+def count_by_status(cases):
+    counts = {s: 0 for s in STATUS_ORDER}
+    for case in cases:
+        if case.get("status") in counts:
+            counts[case["status"]] += 1
+    return counts
+
+
+def filter_cases(cases, keyword="", status="all", assignee="all"):
+    # status: "all", "waiting"(완료 제외) 또는 상태 값 / assignee: "all", "none"(미배정) 또는 uid
+    kw = keyword.strip().lower()
+    res = []
+    for case in cases:
+        if kw and kw not in str(case.get("case_id", "")).lower() and kw not in str(case.get("title", "")).lower():
+            continue
+        if status == "waiting" and case.get("status") not in WAITING:
+            continue
+        if status not in ("all", "waiting") and case.get("status") != status:
+            continue
+        if assignee == "none" and case.get("assignee"):
+            continue
+        if assignee not in ("all", "none") and case.get("assignee") != assignee:
+            continue
+        res.append(case)
+    return res
+
+
+def _summary(cases):
+    counts = count_by_status(cases)
+    for col, status in zip(st.columns(len(STATUS_ORDER)), STATUS_ORDER):
+        col.metric(status_text(status), counts[status], border=True)
+
+
+def _filters(db, role, cases):
+    col1, col2, col3 = st.columns([3, 2, 2])
+    keyword = col1.text_input("검색", placeholder="케이스 ID 또는 제목", key="wl_keyword")
+
+    status_names = {"all": "전체", "waiting": "대기 (완료 제외)", **STATUS_LABELS}
+    status = col2.selectbox("상태", ["all", "waiting", *STATUS_ORDER],
+                            format_func=status_names.get, key="wl_status")
+
+    assignee = "all"
+    if role == "admin":
+        uids = sorted({c["assignee"] for c in cases if c.get("assignee")})
+        names = {"all": "전체", "none": "미배정"}
+        assignee = col3.selectbox("검토 담당", ["all", "none", *uids],
+                                  format_func=lambda u: names.get(u) or user_label(db, u), key="wl_assignee")
+    return keyword, status, assignee
+
+
+def _worklist_table(db, cases):
+    rows = [
+        {
+            "케이스 ID": c.get("case_id", "-"),
+            "제목": c.get("title", "-"),
+            "상태": status_text(c.get("status")),
+            "검토 담당": user_label(db, c.get("assignee")).split("@")[0],  # 표에서는 이메일 앞부분만
+            "등록일": format_time(c.get("created_at"))[5:] or "-",  # 표에서는 연도를 빼고 "11.30 12:10"만
+        }
+        for c in cases
+    ]
+    # 선택은 행 번호로 기억돼서, 목록 구성이 바뀌면 key를 바꿔 선택을 초기화함 (엉뚱한 케이스가 선택되는 것 방지)
+    key = "worklist_" + "|".join(c.get("case_id", "") for c in cases)
+    event = st.dataframe(rows, hide_index=True, on_select="rerun", selection_mode="single-row", key=key)
+    if event.selection.rows:
+        return cases[event.selection.rows[0]]
+    return None
+
+
+def _status_history(db, case_id):
+    logs = get_status_logs(db, case_id)
+    if not logs:
+        st.caption("변경 이력이 없습니다.")
+        return
+    for log in logs:
+        st.write(f"{status_text(log.get('from_status', '-'))} → {status_text(log.get('to_status', '-'))}")
+        st.caption(
+            f"{user_label(db, log.get('changed_by'))} · {format_time(log.get('created_at'))}"
+            f" · 사유: {log.get('reason') or '-'}"
+        )
+
+
+def _case_detail(db, role, uid, case):
+    case_id = case["case_id"]
+    st.subheader(case.get("title", case_id))
+    st.caption(f"{case_id} · {case.get('body_part', '-')} · 슬라이스 {case.get('total_slices', '-')}장")
+
+    if st.button("영상 보기", key=f"view_{case_id}", icon=":material/image:", type="primary", width="stretch"):
+        st.session_state["selected_case_id"] = case_id
+        st.switch_page("views/viewer.py")
+
+    status_panel(db, role, uid, case)
+
+    info, memo, history = st.tabs(["정보", "기록", "변경 이력"])
+    with info:
+        st.write(f"제조사: {case.get('manufacturer', '-')}")
+        st.write(f"모델: {case.get('model', '-')}")
+        st.write(f"슬라이스 두께: {case.get('slice_thickness_mm', '-')} mm")
+        st.write(f"등록: {user_label(db, case.get('created_by'))} · {format_time(case.get('created_at'))}")
+    with memo:
+        memo_panel(db, role, uid, case)
+    with history:
+        _status_history(db, case_id)
+
+
 def show_case_lists(uid, role):
     db = get_db_or_none()
     cases = list_visible_cases(db, role, uid)
 
-    st.header("CT 영상 검토 목록")
-
+    st.header("검토 워크리스트")
     if not cases:
         st.info("현재 표시할 검토 목록이 없습니다.")
         return
 
-    open_case = st.session_state.get("open_case")
+    _summary(cases)
+    keyword, status, assignee = _filters(db, role, cases)
+    shown = filter_cases(cases, keyword, status, assignee)
 
-    for case in cases:
-        case_id = case.get("case_id", "unknown")
-        status = case.get("status", "received")
-
-        with st.expander(
-            f"{case.get('title', case_id)} | {case_id} | {status_text(status)}",
-            expanded=(case_id == open_case)
-        ):
-            st.write(f"검사 부위: {case.get('body_part', '-')}")
-            st.write(f"제조사: {case.get('manufacturer', '-')}")
-            st.write(f"모델: {case.get('model', '-')}")
-            st.write(f"등록: {user_label(db, case.get('created_by'))} · {format_time(case.get('created_at'))}")
-
-            
-            if st.button("영상 보기", key=f"view_{case_id}", icon=":material/image:"):
-                st.session_state["selected_case_id"] = case_id
-                st.switch_page("views/viewer.py")
-
-            st.subheader("상태")
-            status_panel(db, role, uid, case)
-
-            st.subheader("기록")
-            memo_panel(db, role, uid, case)
-
-            st.subheader("변경 이력")
-
-            logs = get_status_logs(db, case_id)
-
-            if logs:
-                for log in logs:
-                    st.write(
-                        f"{status_text(log.get('from_status', '-'))} → "
-                        f"{status_text(log.get('to_status', '-'))}"
-                    )
-
-                    st.caption(
-                        f"변경자: {user_label(db, log.get('changed_by'))} | "
-                        f"변경 사유: {log.get('reason') or '-'} | "
-                        f"변경일: {format_time(log.get('created_at'))}"
-                    )
-            else:
-                st.info("변경 이력이 없습니다.")
-
-    st.divider()
-
-    waiting_cases = [
-        case for case in cases
-        if case.get("status") in {
-            "received", "assigned", "in_review", "recheck"
-        }
-    ]
-
-    done_cases = [
-        case for case in cases
-        if case.get("status") == "done"
-    ]
-
-    tab1, tab2 = st.tabs(["대기 목록", "완료 목록"])
-
-    with tab1:
-        for case in waiting_cases:
-            st.write(
-                f"{case.get('case_id')} - {case.get('title', '-')}"
-            )
-
-    with tab2:
-        for case in done_cases:
-            st.write(
-                f"{case.get('case_id')} - {case.get('title', '-')}"
-            )
+    left, right = st.columns([5, 3], gap="large")
+    with left:
+        selected = None
+        if shown:
+            selected = _worklist_table(db, shown)
+            st.caption(f"{len(shown)}건 / 전체 {len(cases)}건")
+        else:
+            st.info("조건에 맞는 케이스가 없습니다.")
+    with right:
+        if selected is None:
+            st.info("왼쪽 목록에서 케이스를 선택하세요.")
+        else:
+            with st.container(border=True):
+                _case_detail(db, role, uid, selected)
