@@ -1,0 +1,18 @@
+{
+  "C002_low_slice_001.png": {
+    "lesion": {"x": 170, "y": 311, "w": 8, "h": 8},
+    "background": {"x": 171, "y": 270, "w": 8, "h": 8}
+  },
+  "C002_low_slice_002.png": {
+    "lesion": {"x": 170, "y": 311, "w": 8, "h": 8},
+    "background": {"x": 170, "y": 280, "w": 8, "h": 8}
+  },
+  "C002_low_slice_003.png": {
+    "lesion": {"x": 171, "y": 313, "w": 8, "h": 8},
+    "background": {"x": 171, "y": 280, "w": 8, "h": 8}
+  },
+  "C002_low_slice_004.png": {
+    "lesion": {"x": 174, "y": 315, "w": 8, "h": 8},
+    "background": {"x": 173, "y": 280, "w": 8, "h": 8}
+  }
+}
