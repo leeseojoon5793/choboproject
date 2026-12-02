@@ -4,7 +4,8 @@ import pandas as pd
 import streamlit as st
 from PIL import Image
 
-from algorithms.registry import ALGORITHMS, run_algorithm
+from algorithms.otsu import otsu_value
+from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
 from modules.auth import require_login
 from modules.case_service import list_visible_cases
 from modules.db import get_db_or_none
@@ -64,16 +65,22 @@ with right:
     params = {}
     with st.expander("필터 세부 설정"):
         for name, spec in ALGORITHMS[key]["params"].items():
-            params[name] = st.slider(
-                spec.get("label", name), min_value=spec["min"], max_value=spec["max"],
-                value=spec["default"], step=spec["step"], key=f"{key}_{name}",
-            )
+            label = spec.get("label", name)
+            if isinstance(spec["default"], bool):
+                params[name] = st.checkbox(label, value=spec["default"], key=f"{key}_{name}")
+            else:
+                params[name] = st.slider(
+                    label, min_value=spec["min"], max_value=spec["max"],
+                    value=spec["default"], step=spec["step"], key=f"{key}_{name}",
+                )
 
 try:
     processed = run_algorithm(key, original, params)
 except ValueError as e:
     st.error(str(e))
     st.stop()
+# 이진화(Otsu) 결과는 0/255뿐이라 ROI 통계·화질 지표가 의미 없다
+measurable = uses_quality_metrics(key)
 
 # ---------- ROI: 영상 위 드래그 → 숫자 입력칸에 반영 ----------
 selection = st.session_state.get(FIGURE_KEY)
@@ -96,26 +103,42 @@ for k in ROI_KEYS:
     low, high = limits[k]
     st.session_state[f"roi_{k}"] = min(max(st.session_state.get(f"roi_{k}", defaults[k]), low), high)
 
-with right.expander("ROI 직접 입력 (픽셀)"):
-    names = {"x": "가로 시작", "y": "세로 시작", "w": "폭", "h": "높이"}
-    for k in ROI_KEYS:
-        low, high = limits[k]
-        st.number_input(names[k], low, high, key=f"roi_{k}")
+if measurable:
+    with right.expander("ROI 직접 입력 (픽셀)"):
+        names = {"x": "가로 시작", "y": "세로 시작", "w": "폭", "h": "높이"}
+        for k in ROI_KEYS:
+            low, high = limits[k]
+            st.number_input(names[k], low, high, key=f"roi_{k}")
 roi = {k: int(st.session_state[f"roi_{k}"]) for k in ROI_KEYS}
 
-try:
-    before = roi_stats(original, roi)
-    after = roi_stats(processed, roi)
-    roi_ok = True
-except ValueError as e:
-    roi_ok = False
-    stats_box.warning(f"ROI를 확인해 주세요: {e}")
+roi_ok = False
+threshold = None
+if measurable:
+    try:
+        before = roi_stats(original, roi)
+        after = roi_stats(processed, roi)
+        roi_ok = True
+    except ValueError as e:
+        stats_box.warning(f"ROI를 확인해 주세요: {e}")
+else:
+    note = "이진화 결과는 화질 지표(ROI 통계·잡음 감소) 대상이 아닙니다."
+    if key == "otsu":
+        threshold = float(otsu_value(original))
+        note = f"**Otsu 임계값** {threshold:.0f} · {note}"
+    stats_box.markdown(note)
 
 # ---------- 영상 (왼쪽) ----------
 short_name = ALGORITHMS[key]["label"].split(" (")[0]
-param_text = ", ".join(
-    f"{spec.get('label', name)} {params[name]}" for name, spec in ALGORITHMS[key]["params"].items()
-)
+def describe(specs, values):
+    """화면에 보일 설정 글자. 참/거짓은 켬/끔으로."""
+    parts = []
+    for name, value in values.items():
+        label = specs.get(name, {}).get("label", name)
+        parts.append(f"{label} {('켬' if value else '끔') if isinstance(value, bool) else value}")
+    return ", ".join(parts)
+
+
+param_text = describe(ALGORITHMS[key]["params"], params)
 labels = (
     f"{case['case_id']} · {position}/{len(slices)} · 원본",
     f"{short_name} · {param_text}",
@@ -144,15 +167,18 @@ if roi_ok:
 # ---------- 결과 저장 (오른쪽) ----------
 with right:
     if can_edit(role, uid, case):
-        if st.button("이 결과 저장", disabled=not roi_ok):
-            metrics = {
-                "before": {k: float(v) for k, v in before.items()},
-                "after": {k: float(v) for k, v in after.items()},
-            }
+        if st.button("이 결과 저장", disabled=measurable and not roi_ok):
+            if measurable:
+                metrics = {
+                    "before": {k: float(v) for k, v in before.items()},
+                    "after": {k: float(v) for k, v in after.items()},
+                }
+            else:
+                metrics = {} if threshold is None else {"threshold": threshold}
             try:
                 save_processed_result(
                     role, uid, case, image_id, key, ALGORITHMS[key]["version"],
-                    params, roi, processed, metrics, firestore_client=db,
+                    params, roi if measurable else None, processed, metrics, firestore_client=db,
                 )
             except Exception as e:
                 st.error(f"저장하지 못했습니다: {e}")
@@ -175,7 +201,7 @@ else:
         rows.append({
             "시각": format_time(log["created_at"]),
             "필터": algo.get("label", log["algorithm"]),
-            "설정": ", ".join(f"{specs.get(k, {}).get('label', k)} {v}" for k, v in log["params"].items()),
+            "설정": describe(specs, log["params"]),
             "ROI": "x{x} y{y} · {w}×{h}".format(**log["roi"]) if log.get("roi") else "-",
             "결과 표준편차": None if std_after is None else round(std_after, 2),
             "실행자": user_label(db, log["run_by"]),
