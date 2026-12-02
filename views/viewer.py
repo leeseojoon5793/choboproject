@@ -8,6 +8,7 @@ from algorithms.otsu import otsu_value
 from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
 from modules.auth import require_login
 from modules.case_service import list_visible_cases
+from modules.case_selection import pick_case_id
 from modules.db import get_db_or_none
 from modules.paths import data_path
 from modules.permissions import can_edit
@@ -32,11 +33,20 @@ if not cases:
 left, right = st.columns([5, 2], gap="large")
 
 # ---------- 케이스 선택 (오른쪽) ----------
+CASE_KEY = "viewer_case_id"
+cases_by_id = {c["case_id"]: c for c in cases}
+
+# 목록에서 "영상 보기"로 넘어오면 그 케이스를 고른다. 한 번 쓰고 지워서 이후 직접 고른 값은 유지한다
+requested = st.session_state.pop("selected_case_id", None)
+if requested is not None or st.session_state.get(CASE_KEY) not in cases_by_id:
+    st.session_state[CASE_KEY] = pick_case_id(list(cases_by_id), requested)
+
 with right:
-    case = st.selectbox(
-        "케이스", cases,
-        format_func=lambda c: f"{c['case_id']} · {c.get('title', '')} ({status_text(c.get('status'))})",
+    case_id = st.selectbox(
+        "케이스", list(cases_by_id), key=CASE_KEY,
+        format_func=lambda cid: f"{cid} · {cases_by_id[cid].get('title', '')} ({status_text(cases_by_id[cid].get('status'))})",
     )
+case = cases_by_id[case_id]
 slices = list_slices(case["case_id"], firestore_client=db)
 if not slices:
     right.info("이 케이스에 등록된 슬라이스가 없습니다.")
