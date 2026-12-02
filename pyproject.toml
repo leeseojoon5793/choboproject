@@ -9,19 +9,23 @@ authors = [
 requires-python = ">=3.12"
 dependencies = [
     "firebase-admin>=7.8.0",
-    "lungmask>=0.2.22",
     "numpy>=2.5.4",
     "opencv-python>=5.0.0.93",
     "plotly>=7.1.0",
     "requests>=2.34.2",
     "streamlit>=1.67.0",
-    "torch>=2.15.0",
 ]
 
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
 ]
+ai = [
+    "lungmask>=0.2.22",
+    "torch>=2.15.0",
+]
+[tool.uv]
+default-groups = ["dev", "ai"]
 
 [[tool.uv.index]]
 name = "pytorch-cpu"

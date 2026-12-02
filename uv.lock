@@ -292,19 +292,22 @@ wheels = [
 name = "choboproject"
 version = "0.1.0"
 source = { virtual = "." }
+default-groups = ["ai", "dev"]
 dependencies = [
     { name = "firebase-admin" },
-    { name = "lungmask" },
     { name = "numpy" },
     { name = "opencv-python" },
     { name = "plotly" },
     { name = "requests" },
     { name = "streamlit" },
-    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin'" },
-    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
 ]
 
 [package.dev-dependencies]
+ai = [
+    { name = "lungmask" },
+    { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform == 'darwin'" },
+    { name = "torch", version = "2.15.0+cpu", source = { registry = "https://download.pytorch.org/whl/cpu" }, marker = "sys_platform != 'darwin'" },
+]
 dev = [
     { name = "pytest" },
 ]
@@ -312,17 +315,19 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "firebase-admin", specifier = ">=7.8.0" },
-    { name = "lungmask", specifier = ">=0.2.22" },
     { name = "numpy", specifier = ">=2.5.4" },
     { name = "opencv-python", specifier = ">=5.0.0.93" },
     { name = "plotly", specifier = ">=7.1.0" },
     { name = "requests", specifier = ">=2.34.2" },
     { name = "streamlit", specifier = ">=1.67.0" },
-    { name = "torch", marker = "sys_platform != 'darwin'", specifier = ">=2.15.0", index = "https://download.pytorch.org/whl/cpu" },
-    { name = "torch", marker = "sys_platform == 'darwin'", specifier = ">=2.15.0" },
 ]
 
 [package.metadata.requires-dev]
+ai = [
+    { name = "lungmask", specifier = ">=0.2.22" },
+    { name = "torch", marker = "sys_platform != 'darwin'", specifier = ">=2.15.0", index = "https://download.pytorch.org/whl/cpu" },
+    { name = "torch", marker = "sys_platform == 'darwin'", specifier = ">=2.15.0" },
+]
 dev = [{ name = "pytest", specifier = ">=9.2.0" }]
 
 [[package]]
