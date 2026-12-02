@@ -1,4 +1,5 @@
 """CT 영상 뷰어: 케이스·슬라이스 선택, 원본·결과 비교, ROI 분석, AI 폐 분할, 처리 이력 (역할 C)."""
+import html
 import time
 
 import numpy as np
@@ -13,7 +14,7 @@ from modules.auth import require_login
 from modules.case_service import list_visible_cases
 from modules.case_selection import pick_case_id
 from modules.db import get_db_or_none
-from modules.lung_overlay import lung_areas, lung_contours
+from modules.lung_overlay import LUNG_COLORS, lung_areas, lung_contours
 from modules.paths import data_path
 from modules.permissions import can_edit
 from modules.process_log import list_process_logs
@@ -43,7 +44,7 @@ if not cases:
     st.info("볼 수 있는 케이스가 없습니다.")
     st.stop()
 
-left, right = st.columns([5, 2], gap="large")
+left, right = st.columns([3, 1], gap="medium")
 
 # ---------- 케이스 선택 (오른쪽) ----------
 CASE_KEY = "viewer_case_id"
@@ -65,10 +66,9 @@ if not slices:
     right.info("이 케이스에 등록된 슬라이스가 없습니다.")
     st.stop()
 
-# ---------- 왼쪽: 영상 → ROI 통계 한 줄 → 슬라이스 슬라이더 순서로 자리 잡기 ----------
+# ---------- 왼쪽: 영상 → 상태 표시줄 → 슬라이스 슬라이더 순서로 자리 잡기 ----------
 image_box = left.container()
-stats_box = left.container()
-ai_box = left.container()
+status_box = left.container()
 if len(slices) > 1:
     position = left.slider("슬라이스", 1, len(slices), 1, key=f"slice_{case['case_id']}")
 else:
@@ -121,25 +121,19 @@ with right:
 show_ai = show_ai and ai_ready and measurable
 
 contours = None
+areas = None
+ai_seconds = None
 if show_ai:
     try:
         with st.spinner("AI가 폐 영역을 찾는 중입니다..."):
             mask_before, sec_before = run_lung_seg(original)
             mask_after, sec_after = run_lung_seg(processed)
     except Exception:
-        ai_box.warning("AI 분할을 실행하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+        status_box.warning("AI 분할을 실행하지 못했습니다. 잠시 후 다시 시도해 주세요.")
     else:
         contours = (lung_contours(mask_before), lung_contours(mask_after))
-        area_before, area_after = lung_areas(mask_before), lung_areas(mask_after)
-        ai_box.markdown(
-            f"**AI 폐 분할** 오른쪽 폐 {area_before['right']:,} → {area_after['right']:,}픽셀 · "
-            f"왼쪽 폐 {area_before['left']:,} → {area_after['left']:,}픽셀 · "
-            f"추론 {sec_before:.2f}초 / {sec_after:.2f}초"
-        )
-        ai_box.caption(
-            "하늘색: 오른쪽 폐(영상 왼쪽) · 주황색: 왼쪽 폐(영상 오른쪽) · "
-            "원본 → 결과 순서이며, 추론 시간은 처음 계산할 때 잰 값입니다."
-        )
+        areas = (lung_areas(mask_before), lung_areas(mask_after))
+        ai_seconds = (sec_before, sec_after)
 
 # ---------- ROI: 영상 위 드래그 → 숫자 입력칸에 반영 ----------
 selection = st.session_state.get(FIGURE_KEY)
@@ -178,13 +172,9 @@ if measurable:
         after = roi_stats(processed, roi)
         roi_ok = True
     except ValueError as e:
-        stats_box.warning(f"ROI를 확인해 주세요: {e}")
-else:
-    note = "이진화 결과는 화질 지표(ROI 통계·잡음 감소) 대상이 아닙니다."
-    if key == "otsu":
-        threshold = float(otsu_value(original))
-        note = f"**Otsu 임계값** {threshold:.0f} · {note}"
-    stats_box.markdown(note)
+        status_box.warning(f"ROI를 확인해 주세요: {e}")
+elif key == "otsu":
+    threshold = float(otsu_value(original))
 
 # ---------- 영상 (왼쪽) ----------
 short_name = ALGORITHMS[key]["label"].split(" (")[0]
@@ -198,23 +188,65 @@ def describe(specs, values):
 
 
 param_text = describe(ALGORITHMS[key]["params"], params)
-labels = (
-    f"{case['case_id']} · {position}/{len(slices)} · 원본",
-    f"{short_name} · {param_text}",
+
+
+def ai_legend(area):
+    """AI 결과 칸 왼쪽 아래 글자. 색 네모로 어느 윤곽선이 어느 폐인지 보여준다."""
+    return (
+        "AI 폐 분할<br>"
+        f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {area['right']:,} px<br>"
+        f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {area['left']:,} px"
+    )
+
+
+# PACS처럼 영상 위 네 모서리에 검사·처리 정보를 깐다. 환자 정보는 쓰지 않고 케이스 ID만 쓴다
+window = case.get("window_setting") or {}
+window_text = f"W {window['width']} / C {window['center']}" if {"width", "center"} <= window.keys() else ""
+slice_text = f"Img {position}/{len(slices)}"
+if roi_ok:
+    measure_text = f"ROI 표준편차 {before['std']:.1f} → {after['std']:.1f}"
+elif threshold is not None:
+    measure_text = f"Otsu 임계값 {threshold:.0f}"
+else:
+    measure_text = ""
+corners = (
+    {
+        "tl": f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
+              f"{case.get('body_part', '-')} · {case.get('slice_thickness_mm', '-')} mm",
+        "tr": f"{slice_text}<br>원본",
+        "bl": ai_legend(areas[0]) if areas else f"{width}×{height}",
+        "br": window_text,
+    },
+    {
+        "tl": f"{html.escape(short_name)}<br>{html.escape(param_text)}",
+        "tr": f"{slice_text}<br>처리 결과",
+        "bl": ai_legend(areas[1]) if areas else "",
+        "br": measure_text,
+    },
 )
-fig = build_compare_figure(original, processed, roi if roi_ok else None, labels=labels, contours=contours)
+fig = build_compare_figure(original, processed, roi if roi_ok else None, contours=contours, corners=corners)
 image_box.plotly_chart(
     fig, key=FIGURE_KEY, on_select="rerun", selection_mode="box",
     config={"scrollZoom": True, "displaylogo": False},
 )
-image_box.caption("드래그: ROI 선택 · 휠: 확대·축소 · 더블클릭: 처음 크기로")
+
+# 영상 아래 상태 표시줄: 지금 화면의 수치를 한 줄로
+status = [slice_text, f"{width}×{height}"]
+if window_text:
+    status.append(window_text)
+if roi_ok:
+    status.append(
+        f"ROI {roi['w']}×{roi['h']} ({roi['x']}, {roi['y']}) · 평균 {before['mean']:.1f} → {after['mean']:.1f} · "
+        f"표준편차 {before['std']:.1f} → {after['std']:.1f}"
+    )
+elif not measurable:
+    status.append("이진화 결과는 화질 지표 대상이 아님")
+if ai_seconds:
+    status.append(f"AI 추론 {ai_seconds[0]:.2f}s / {ai_seconds[1]:.2f}s")
+status_box.caption("  |  ".join(status))
+status_box.caption("드래그: ROI 선택 · 휠: 확대·축소 · 더블클릭: 처음 크기로")
 
 if roi_ok:
-    stats_box.markdown(
-        f"**ROI** 평균 {before['mean']:.1f} → {after['mean']:.1f} · "
-        f"표준편차 {before['std']:.1f} → {after['std']:.1f} · "
-        f"분산 {before['var']:.1f} → {after['var']:.1f}"
-    )
     with left.expander("ROI 밝기 분포"):
         bins = 64
         hist_before, _ = roi_histogram(original, roi, bins=bins)

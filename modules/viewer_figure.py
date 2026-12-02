@@ -8,17 +8,29 @@ from plotly.subplots import make_subplots
 from modules.lung_overlay import LUNG_COLORS
 
 GRAY = [[0, "black"], [1, "white"]]
+# 영상 네 모서리 글자 위치 (PACS 오버레이처럼 영상 위에 검사·처리 정보를 깔아 둔다)
+CORNERS = {
+    "tl": dict(x=0.01, y=0.99, xanchor="left", yanchor="top", align="left"),
+    "tr": dict(x=0.99, y=0.99, xanchor="right", yanchor="top", align="right"),
+    "bl": dict(x=0.01, y=0.01, xanchor="left", yanchor="bottom", align="left"),
+    "br": dict(x=0.99, y=0.01, xanchor="right", yanchor="bottom", align="right"),
+}
+PANEL_BORDERS = ("#2a3441", "#4c9aff")  # 원본 칸, 결과 칸 (결과 칸을 지금 보고 있는 칸으로 강조)
 
 
 def build_compare_figure(
     original: np.ndarray, processed: np.ndarray, roi: dict | None = None,
     labels: tuple[str, str] = ("원본", "결과"),
     contours: tuple[dict | None, dict | None] | None = None,
+    corners: tuple[dict, dict] | None = None,
+    height: int = 460,
 ) -> go.Figure:
     """원본과 결과를 나란히 그린다. 두 칸은 확대·이동이 같이 움직이고, ROI가 있으면 빨간 사각형을 그린다.
 
     labels는 각 영상 왼쪽 위 모서리에 작게 쓰는 글자다. (케이스·슬라이스·필터 정보)
     contours는 (원본 칸, 결과 칸)에 그릴 폐 윤곽선이다. lung_contours()의 결과를 넣고, 안 그릴 칸은 None.
+    corners는 (원본 칸, 결과 칸)의 네 모서리 글자로 {"tl", "tr", "bl", "br"} 중 필요한 것만 넣는다.
+    corners를 주면 labels 대신 이것을 그린다. 줄바꿈은 "<br>".
     """
     fig = make_subplots(rows=1, cols=2, shared_xaxes="all", shared_yaxes="all", horizontal_spacing=0.01)
     for col, img in enumerate((original, processed), start=1):
@@ -48,17 +60,31 @@ def build_compare_figure(
                         row=1, col=col,
                     )
         axis = "" if col == 1 else str(col)
-        fig.add_annotation(
-            text=labels[col - 1], xref=f"x{axis} domain", yref=f"y{axis} domain",
-            x=0.01, y=0.99, xanchor="left", yanchor="top", showarrow=False,
-            font=dict(size=12, color="#e0e0e0"), bgcolor="rgba(0,0,0,0.5)",
-        )
+        if corners is None:
+            texts = {"tl": labels[col - 1]}
+            font = dict(size=12, color="#e0e0e0")
+            bg = "rgba(0,0,0,0.5)"
+        else:
+            texts = corners[col - 1]
+            font = dict(size=11, color="#d8dde6")
+            bg = "rgba(0,0,0,0.45)"  # 밝은 몸통 위에서도 글자가 보이게
+        for corner, text in texts.items():
+            if text:
+                fig.add_annotation(
+                    text=text, xref=f"x{axis} domain", yref=f"y{axis} domain", showarrow=False,
+                    font=font, bgcolor=bg, **CORNERS[corner],
+                )
+        if corners is not None:
+            fig.add_shape(
+                type="rect", xref=f"x{axis} domain", yref=f"y{axis} domain", x0=0, y0=0, x1=1, y1=1,
+                line=dict(color=PANEL_BORDERS[col - 1], width=1),
+            )
     # 영상은 위가 0행이라 y축을 뒤집고, 픽셀이 정사각형으로 보이게 비율을 고정. 축과 눈금은 숨긴다
     fig.update_yaxes(autorange="reversed", scaleanchor="x", scaleratio=1)
     fig.update_xaxes(constrain="domain", visible=False)
     fig.update_yaxes(constrain="domain", visible=False)
     fig.update_layout(
-        height=460, margin=dict(l=0, r=0, t=0, b=0), dragmode="select",
+        height=height, margin=dict(l=0, r=0, t=0, b=0), dragmode="select",
         paper_bgcolor="black", plot_bgcolor="black",
     )
     return fig
