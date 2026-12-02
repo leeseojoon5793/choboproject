@@ -73,14 +73,14 @@ def _login_screen():
 
 def _user_card():
     role = st.session_state["role"]
-    with st.sidebar:
-        with st.container(border=True):
-            st.markdown(f"**{st.session_state.get('email', st.session_state['uid'])}**")
+    # 화면 오른쪽 위 작은 사용자 메뉴. 누르면 역할 표시와 로그아웃이 펼쳐짐
+    with st.container(horizontal=True, horizontal_alignment="right"):
+        with st.popover(st.session_state.get("email", st.session_state["uid"]), icon=":material/account_circle:"):
             st.badge(ROLES[role], color=ROLE_COLORS[role])
             if st.button("로그아웃", width="stretch"):
                 logout()
                 st.rerun()
-        st.caption(NOTICE)
+            st.caption(NOTICE)
 
 
 def login_box():

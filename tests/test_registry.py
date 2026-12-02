@@ -16,6 +16,8 @@ def test_registry_entry_is_well_formed(key):
     algo = ALGORITHMS[key]
     assert {"label", "func", "version", "params"} <= set(algo)
     for name, spec in algo["params"].items():
+        if isinstance(spec.get("default"), bool):
+            continue  # 참/거짓 파라미터는 범위(min/max)가 없다
         assert {"min", "max", "step", "default"} <= set(spec), name
         assert spec["min"] <= spec["default"] <= spec["max"], name
         assert spec["step"] > 0, name
