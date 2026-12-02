@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 import algorithms.lung_seg as lung_seg
-from algorithms.lung_seg import mask_agreement, png_to_hu, segment_lungs
+from algorithms.lung_seg import ai_available, mask_agreement, png_to_hu, segment_lungs
 
 
 def test_png_to_hu_window_ends():
@@ -58,3 +58,7 @@ def test_mask_agreement_empty_and_shape():
     assert mask_agreement(z, z)["dice"] == 1.0
     with pytest.raises(ValueError):
         mask_agreement(z, np.zeros((5, 6), np.uint8))
+
+def test_ai_available_false_without_lungmask(monkeypatch):
+    monkeypatch.setattr(lung_seg.importlib.util, "find_spec", lambda name: None)
+    assert ai_available() is False
