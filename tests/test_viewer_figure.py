@@ -55,3 +55,22 @@ def test_box_drawn_backwards_and_outside_is_clipped():
 
 def test_tiny_box_is_ignored():
     assert roi_from_box({"x": [3.0, 3.2], "y": [3.0, 9.0]}, (20, 30)) is None
+
+
+def test_corner_overlays_on_each_image():
+    corners = (
+        {"tl": "C900", "tr": "Img 3/8<br>원본", "br": "W 1500 / C -600"},
+        {"tl": "Median 필터", "bl": ""},
+    )
+    fig = build_compare_figure(*images(), corners=corners)
+    texts = [a.text for a in fig.layout.annotations]
+    assert texts == ["C900", "Img 3/8<br>원본", "W 1500 / C -600", "Median 필터"]
+    right_top = fig.layout.annotations[1]
+    assert (right_top.xanchor, right_top.yanchor) == ("right", "top")
+
+
+def test_corner_overlays_draw_panel_borders():
+    fig = build_compare_figure(*images(), corners=({}, {}))
+    borders = [s for s in fig.layout.shapes if s.xref.endswith("domain")]
+    assert len(borders) == 2
+    assert borders[0].line.color != borders[1].line.color
