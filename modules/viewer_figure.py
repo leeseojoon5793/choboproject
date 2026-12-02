@@ -5,16 +5,20 @@ import numpy as np
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
+from modules.lung_overlay import LUNG_COLORS
+
 GRAY = [[0, "black"], [1, "white"]]
 
 
 def build_compare_figure(
     original: np.ndarray, processed: np.ndarray, roi: dict | None = None,
     labels: tuple[str, str] = ("원본", "결과"),
+    contours: tuple[dict | None, dict | None] | None = None,
 ) -> go.Figure:
     """원본과 결과를 나란히 그린다. 두 칸은 확대·이동이 같이 움직이고, ROI가 있으면 빨간 사각형을 그린다.
 
     labels는 각 영상 왼쪽 위 모서리에 작게 쓰는 글자다. (케이스·슬라이스·필터 정보)
+    contours는 (원본 칸, 결과 칸)에 그릴 폐 윤곽선이다. lung_contours()의 결과를 넣고, 안 그릴 칸은 None.
     """
     fig = make_subplots(rows=1, cols=2, shared_xaxes="all", shared_yaxes="all", horizontal_spacing=0.01)
     for col, img in enumerate((original, processed), start=1):
@@ -33,6 +37,16 @@ def build_compare_figure(
                 x1=roi["x"] + roi["w"] - 0.5, y1=roi["y"] + roi["h"] - 0.5,
                 line=dict(color="red", width=2), row=1, col=col,
             )
+        if contours is not None and contours[col - 1]:
+            for label, lines in contours[col - 1].items():
+                for xs, ys in lines:
+                    fig.add_trace(
+                        go.Scatter(
+                            x=xs, y=ys, mode="lines", line=dict(color=LUNG_COLORS[label], width=2),
+                            hoverinfo="skip", showlegend=False,
+                        ),
+                        row=1, col=col,
+                    )
         axis = "" if col == 1 else str(col)
         fig.add_annotation(
             text=labels[col - 1], xref=f"x{axis} domain", yref=f"y{axis} domain",
