@@ -1,15 +1,19 @@
-"""CT 영상 뷰어: 케이스·슬라이스 선택, 원본·결과 비교, ROI 분석, 처리 이력 (역할 C)."""
+"""CT 영상 뷰어: 케이스·슬라이스 선택, 원본·결과 비교, ROI 분석, AI 폐 분할, 처리 이력 (역할 C)."""
+import time
+
 import numpy as np
 import pandas as pd
 import streamlit as st
 from PIL import Image
 
+from algorithms.lung_seg import ai_available, segment_lungs
 from algorithms.otsu import otsu_value
 from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
 from modules.auth import require_login
 from modules.case_service import list_visible_cases
 from modules.case_selection import pick_case_id
 from modules.db import get_db_or_none
+from modules.lung_overlay import lung_areas, lung_contours
 from modules.paths import data_path
 from modules.permissions import can_edit
 from modules.process_log import list_process_logs
@@ -21,6 +25,15 @@ from modules.viewer_figure import build_compare_figure, roi_from_box
 
 FIGURE_KEY = "viewer_figure"
 ROI_KEYS = ("x", "y", "w", "h")
+
+
+@st.cache_data(show_spinner=False, max_entries=32)
+def run_lung_seg(img: np.ndarray) -> tuple[np.ndarray, float]:
+    """같은 영상은 다시 계산하지 않도록 결과와 처음 잰 추론 시간(초)을 캐시한다."""
+    start = time.perf_counter()
+    mask = segment_lungs(img)
+    return mask, time.perf_counter() - start
+
 
 uid, role = require_login()
 db = get_db_or_none()
@@ -55,6 +68,7 @@ if not slices:
 # ---------- 왼쪽: 영상 → ROI 통계 한 줄 → 슬라이스 슬라이더 순서로 자리 잡기 ----------
 image_box = left.container()
 stats_box = left.container()
+ai_box = left.container()
 if len(slices) > 1:
     position = left.slider("슬라이스", 1, len(slices), 1, key=f"slice_{case['case_id']}")
 else:
@@ -91,6 +105,41 @@ except ValueError as e:
     st.stop()
 # 이진화(Otsu) 결과는 0/255뿐이라 ROI 통계·화질 지표가 의미 없다
 measurable = uses_quality_metrics(key)
+
+# ---------- AI 폐 분할 (오른쪽) ----------
+# torch를 설치할 수 없는 환경(macOS 13 등)과 이진화 결과(Otsu)에서는 끈다
+ai_ready = ai_available()
+with right:
+    show_ai = st.checkbox(
+        "AI 폐 분할", key="viewer_ai", disabled=not (ai_ready and measurable),
+        help="사전학습 모델(lungmask U-net R231)로 좌·우 폐를 찾아 윤곽선으로 표시합니다.",
+    )
+    if not ai_ready:
+        st.caption("이 환경에서는 AI 분할을 쓸 수 없습니다.")
+    elif not measurable:
+        st.caption("이진화 결과는 AI 분할 대상이 아닙니다.")
+show_ai = show_ai and ai_ready and measurable
+
+contours = None
+if show_ai:
+    try:
+        with st.spinner("AI가 폐 영역을 찾는 중입니다..."):
+            mask_before, sec_before = run_lung_seg(original)
+            mask_after, sec_after = run_lung_seg(processed)
+    except Exception:
+        ai_box.warning("AI 분할을 실행하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+    else:
+        contours = (lung_contours(mask_before), lung_contours(mask_after))
+        area_before, area_after = lung_areas(mask_before), lung_areas(mask_after)
+        ai_box.markdown(
+            f"**AI 폐 분할** 오른쪽 폐 {area_before['right']:,} → {area_after['right']:,}픽셀 · "
+            f"왼쪽 폐 {area_before['left']:,} → {area_after['left']:,}픽셀 · "
+            f"추론 {sec_before:.2f}초 / {sec_after:.2f}초"
+        )
+        ai_box.caption(
+            "하늘색: 오른쪽 폐(영상 왼쪽) · 주황색: 왼쪽 폐(영상 오른쪽) · "
+            "원본 → 결과 순서이며, 추론 시간은 처음 계산할 때 잰 값입니다."
+        )
 
 # ---------- ROI: 영상 위 드래그 → 숫자 입력칸에 반영 ----------
 selection = st.session_state.get(FIGURE_KEY)
@@ -153,7 +202,7 @@ labels = (
     f"{case['case_id']} · {position}/{len(slices)} · 원본",
     f"{short_name} · {param_text}",
 )
-fig = build_compare_figure(original, processed, roi if roi_ok else None, labels=labels)
+fig = build_compare_figure(original, processed, roi if roi_ok else None, labels=labels, contours=contours)
 image_box.plotly_chart(
     fig, key=FIGURE_KEY, on_select="rerun", selection_mode="box",
     config={"scrollZoom": True, "displaylogo": False},
