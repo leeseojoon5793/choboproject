@@ -1,3 +1,5 @@
+import importlib.util
+
 from functools import lru_cache
 
 import numpy as np
@@ -14,6 +16,9 @@ def png_to_hu(img: np.ndarray, center: float = WINDOW_CENTER, width: float = WIN
     low = center - width / 2
     return img.astype(np.float32) / 255 * width + low
 
+def ai_available() -> bool:
+    # torch를 설치할 수 없는 환경(예: macOS 13)에서는 AI 기능만 끄고 나머지 화면은 그대로 씀
+    return importlib.util.find_spec("lungmask") is not None
 
 @lru_cache(maxsize=1)
 def _load_model():
