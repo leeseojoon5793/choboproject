@@ -35,4 +35,4 @@ MENUS = {
 if "uid" not in st.session_state:
     st.navigation(MENUS["admin"], position="hidden").run()
 else:
-    st.navigation(MENUS[st.session_state["role"]]).run()
+    st.navigation(MENUS[st.session_state["role"]], position="top").run()
