@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 
 from modules.plane_view import (
-    available_planes, case_spacing, figure_height, fit_roi, mask_slice, position_text, start_position,
-    step_position,
+    LAYOUTS, available_planes, case_spacing, figure_height, fit_roi, layout_height, mask_slice, position_text,
+    start_position, step_position,
 )
 
 SPACING = {"pixel": [0.7422, 0.7422], "slice": 3.0}
@@ -103,3 +103,19 @@ def test_step_position_moves_one():
 def test_step_position_stays_in_range():
     assert step_position(1, -1, 78) == 1
     assert step_position(78, 1, 78) == 78
+
+
+def test_figure_height_max_height():
+    assert figure_height((512, 512), panel_width=1000, max_height=650) == 650
+    assert figure_height((315, 512), panel_width=1000, max_height=650) == 615
+
+
+def test_layout_height():
+    assert layout_height("compare", (512, 512)) == 500
+    assert layout_height("compare", (315, 512)) == 308
+    assert layout_height("original", (512, 512)) == 650
+    assert layout_height("result", (315, 512)) == 615
+
+
+def test_layouts_order():
+    assert list(LAYOUTS) == ["compare", "original", "result"]

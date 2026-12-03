@@ -18,7 +18,7 @@ from modules.lung_overlay import LUNG_COLORS, lung_areas, lung_contours
 from modules.paths import data_path
 from modules.permissions import can_edit
 from modules.plane_view import (
-    available_planes, case_spacing, figure_height, fit_roi, mask_slice, position_text, start_position,
+    LAYOUTS, available_planes, case_spacing, fit_roi, layout_height, mask_slice, position_text, start_position,
     step_position,
 )
 from modules.process_log import list_process_logs
@@ -26,10 +26,11 @@ from modules.result_image import save_processed_result
 from modules.roi import roi_histogram, roi_stats
 from modules.slice_repository import list_slices
 from modules.ui import format_time, status_text, user_label
-from modules.viewer_figure import build_compare_figure, roi_from_box
+from modules.viewer_figure import PANEL_BORDERS, build_compare_figure, build_single_figure, roi_from_box
 from modules.volume import PLANE_LABELS, plane_size, reslice, stack_slices
 
 FIGURE_KEY = "viewer_figure"
+LAYOUT_KEY = "viewer_layout"
 ROI_KEYS = ("x", "y", "w", "h")
 
 
@@ -101,6 +102,10 @@ with right:
         plane = "axial"
         if len(slices) > 1 and spacing is None:
             st.caption("간격 정보가 없는 케이스는 횡단면만 볼 수 있습니다.")
+    # 선택을 다시 눌러 해제하면 None이 와서 비교 화면으로 둔다
+    layout = st.segmented_control(
+        "화면", list(LAYOUTS), format_func=LAYOUTS.get, default="compare", key=LAYOUT_KEY,
+    ) or "compare"
 axial = plane == "axial"
 
 # ---------- 왼쪽: 영상 → 슬라이스 이동 → 상태 표시줄 순서로 자리 잡기 ----------
@@ -313,10 +318,18 @@ corners = (
         "br": measure_text,
     },
 )
-fig = build_compare_figure(
-    original, processed, roi if roi_ok else None, contours=contours, corners=corners,
-    height=figure_height(original.shape),
-)
+fig_height = layout_height(layout, original.shape)
+if layout == "compare":
+    fig = build_compare_figure(
+        original, processed, roi if roi_ok else None, contours=contours, corners=corners, height=fig_height,
+    )
+else:
+    col = 0 if layout == "original" else 1
+    fig = build_single_figure(
+        (original, processed)[col], roi if roi_ok else None,
+        contour=contours[col] if contours else None, corners=corners[col],
+        border=PANEL_BORDERS[col], height=fig_height,
+    )
 image_box.plotly_chart(
     fig, key=FIGURE_KEY, on_select="rerun", selection_mode="box",
     config={"scrollZoom": True, "displaylogo": False},

@@ -6,6 +6,10 @@ import numpy as np
 from modules.volume import PLANE_LABELS, PLANES, reslice
 
 AXIAL_ONLY = ("axial",)
+# 판독 화면 배치: 원본·결과 나란히(1×2) 또는 한 장 크게(1×1)
+LAYOUTS = {"compare": "1×2 비교", "original": "1×1 원본", "result": "1×1 결과"}
+SINGLE_PANEL_WIDTH = 1000
+SINGLE_MAX_HEIGHT = 650  # 1×1에서 영상이 화면 높이를 넘지 않게
 
 
 def case_spacing(case: dict) -> dict | None:
@@ -67,7 +71,15 @@ def fit_roi(roi: dict, width: int, height: int) -> dict:
     return {"x": x, "y": y, "w": w, "h": h}
 
 
-def figure_height(shape: tuple, panel_width: int = 500) -> int:
+def figure_height(shape: tuple, panel_width: int = 500, max_height: int | None = None) -> int:
     """그림 높이(px). 영상 한 칸이 panel_width 폭일 때 세로·가로 비율대로 높이를 정해 위아래 검은 띠를 줄인다."""
     height, width = shape[:2]
-    return round(panel_width * height / width)
+    value = round(panel_width * height / width)
+    return value if max_height is None else min(value, max_height)
+
+
+def layout_height(layout: str, shape: tuple) -> int:
+    """화면 배치별 그림 높이. 1×1은 한 칸이 그림 전체 폭이라 더 크게, 대신 화면 높이를 넘지 않게."""
+    if layout == "compare":
+        return figure_height(shape)
+    return figure_height(shape, SINGLE_PANEL_WIDTH, SINGLE_MAX_HEIGHT)
