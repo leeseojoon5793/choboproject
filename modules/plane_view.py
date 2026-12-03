@@ -39,6 +39,11 @@ def start_position(plane: str, size: int) -> int:
     return size // 2 + 1
 
 
+def step_position(position: int, delta: int, size: int) -> int:
+    """이전·다음 버튼으로 delta만큼 옮긴 위치. 1~size 밖으로 나가지 않는다."""
+    return min(max(position + delta, 1), size)
+
+
 def position_text(plane: str, position: int, size: int) -> str:
     """모서리·상태 표시줄에 쓰는 위치 글자."""
     if plane == "axial":

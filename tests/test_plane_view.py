@@ -5,6 +5,7 @@ import pytest
 
 from modules.plane_view import (
     available_planes, case_spacing, figure_height, fit_roi, mask_slice, position_text, start_position,
+    step_position,
 )
 
 SPACING = {"pixel": [0.7422, 0.7422], "slice": 3.0}
@@ -92,3 +93,13 @@ def test_figure_height_follows_image_ratio():
     assert figure_height((315, 512)) == 308
     assert figure_height((256, 256)) == 500
     assert figure_height((315, 512), panel_width=400) == 246
+
+
+def test_step_position_moves_one():
+    assert step_position(40, 1, 78) == 41
+    assert step_position(40, -1, 78) == 39
+
+
+def test_step_position_stays_in_range():
+    assert step_position(1, -1, 78) == 1
+    assert step_position(78, 1, 78) == 78

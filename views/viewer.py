@@ -19,6 +19,7 @@ from modules.paths import data_path
 from modules.permissions import can_edit
 from modules.plane_view import (
     available_planes, case_spacing, figure_height, fit_roi, mask_slice, position_text, start_position,
+    step_position,
 )
 from modules.process_log import list_process_logs
 from modules.result_image import save_processed_result
@@ -50,6 +51,11 @@ def load_volume(file_paths: tuple[str, ...]) -> np.ndarray:
 def load_case_mask(case_id: str):
     """시리즈 전체를 미리 분할해 저장한 3차원 AI 마스크. 없으면 None."""
     return load_volume_mask(case_id)
+
+
+def move_slice(slider_key: str, delta: int, size: int) -> None:
+    """이전·다음 버튼. 슬라이더를 그린 뒤 같은 key 값을 바꾸면 에러가 나서 콜백에서 바꾼다."""
+    st.session_state[slider_key] = step_position(st.session_state[slider_key], delta, size)
 
 
 # 판독 화면은 영상이 주인공이라 들어올 때 사이드바를 접는다. 사용자가 펼치면 그대로 둔다
@@ -100,8 +106,9 @@ with right:
             st.caption("간격 정보가 없는 케이스는 횡단면만 볼 수 있습니다.")
 axial = plane == "axial"
 
-# ---------- 왼쪽: 영상 → 상태 표시줄 → 슬라이스 슬라이더 순서로 자리 잡기 ----------
+# ---------- 왼쪽: 영상 → 슬라이스 이동 → 상태 표시줄 순서로 자리 잡기 ----------
 image_box = left.container()
+nav_box = left.container()
 status_box = left.container()
 volume = None
 if axial:
@@ -117,7 +124,20 @@ else:
 if n_positions > 1:
     slider_key = f"slice_{case['case_id']}" if axial else f"slice_{case['case_id']}_{plane}"
     slider_label = "슬라이스" if axial else f"{PLANE_LABELS[plane]} 위치"
-    position = left.slider(slider_label, 1, n_positions, start_position(plane, n_positions), key=slider_key)
+    # 값은 session_state로만 관리한다(이전·다음 버튼 콜백이 같은 key를 바꾸기 때문에 value=를 주지 않는다)
+    if slider_key not in st.session_state:
+        st.session_state[slider_key] = start_position(plane, n_positions)
+    shown = st.session_state[slider_key]
+    prev_col, slider_col, next_col = nav_box.columns([1, 12, 1], vertical_alignment="bottom")
+    prev_col.button(
+        "◀", key=f"{slider_key}_prev", help="이전", disabled=shown <= 1,
+        on_click=move_slice, args=(slider_key, -1, n_positions),
+    )
+    next_col.button(
+        "▶", key=f"{slider_key}_next", help="다음", disabled=shown >= n_positions,
+        on_click=move_slice, args=(slider_key, 1, n_positions),
+    )
+    position = slider_col.slider(slider_label, 1, n_positions, key=slider_key)
 else:
     position = 1
 index = position - 1
