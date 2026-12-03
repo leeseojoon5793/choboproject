@@ -248,6 +248,7 @@ for k in ROI_KEYS:
 
 if measurable:
     with right.expander("ROI 직접 입력 (픽셀)"):
+        st.caption("영상 위 드래그: ROI 선택 · 휠: 확대·축소 · 더블클릭: 처음 크기로")
         names = {"x": "가로 시작", "y": "세로 시작", "w": "폭", "h": "높이"}
         for k in ROI_KEYS:
             low, high = limits[k]
@@ -324,21 +325,17 @@ image_box.plotly_chart(
     config={"scrollZoom": True, "displaylogo": False},
 )
 
-# 영상 아래 상태 표시줄: 지금 화면의 수치를 한 줄로
-status = [slice_text, f"{width}×{height}"]
-if window_text:
-    status.append(window_text)
+# 영상 아래 상태 줄: 위치·크기·창 값은 모서리 오버레이에 있으니 ROI 수치와 AI 추론 시간만
+status = []
 if roi_ok:
     status.append(
         f"ROI {roi['w']}×{roi['h']} ({roi['x']}, {roi['y']}) · 평균 {before['mean']:.1f} → {after['mean']:.1f} · "
         f"표준편차 {before['std']:.1f} → {after['std']:.1f}"
     )
-elif not measurable:
-    status.append("이진화 결과는 화질 지표 대상이 아님")
 if ai_seconds:
     status.append(f"AI 추론 {ai_seconds[0]:.2f}s / {ai_seconds[1]:.2f}s")
-status_box.caption("  |  ".join(status))
-status_box.caption("드래그: ROI 선택 · 휠: 확대·축소 · 더블클릭: 처음 크기로")
+if status:
+    status_box.caption("  |  ".join(status))
 
 if roi_ok:
     with left.expander("ROI 밝기 분포"):
@@ -377,7 +374,7 @@ with right:
                 st.success("처리 결과를 저장했습니다.")
 
 # ---------- 이 슬라이스의 처리 이력 (아래) ----------
-st.subheader("처리 이력")
+st.markdown("**처리 이력**")
 logs = list_process_logs(image_id, firestore_client=db) if image_id else []
 if image_id is None:
     st.caption("처리 이력은 횡단면 슬라이스마다 남습니다. 횡단면으로 바꾸면 볼 수 있습니다.")

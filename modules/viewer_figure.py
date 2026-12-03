@@ -15,7 +15,9 @@ CORNERS = {
     "bl": dict(x=0.01, y=0.01, xanchor="left", yanchor="bottom", align="left"),
     "br": dict(x=0.99, y=0.01, xanchor="right", yanchor="bottom", align="right"),
 }
-PANEL_BORDERS = ("#2a3441", "#4c9aff")  # 원본 칸, 결과 칸 (결과 칸을 지금 보고 있는 칸으로 강조)
+PANEL_BORDERS = ("#2a3441", "#4c9aff")
+# ROI는 PACS 측정 도구처럼 가는 노란 선으로 (빨강 두께 2는 영상보다 눈에 띄었다)
+ROI_LINE = dict(color="#ffd54f", width=1)  # 원본 칸, 결과 칸 (결과 칸을 지금 보고 있는 칸으로 강조)
 
 
 def build_compare_figure(
@@ -25,7 +27,7 @@ def build_compare_figure(
     corners: tuple[dict, dict] | None = None,
     height: int = 460,
 ) -> go.Figure:
-    """원본과 결과를 나란히 그린다. 두 칸은 확대·이동이 같이 움직이고, ROI가 있으면 빨간 사각형을 그린다.
+    """원본과 결과를 나란히 그린다. 두 칸은 확대·이동이 같이 움직이고, ROI가 있으면 노란 사각형을 그린다.
 
     labels는 각 영상 왼쪽 위 모서리에 작게 쓰는 글자다. (케이스·슬라이스·필터 정보)
     contours는 (원본 칸, 결과 칸)에 그릴 폐 윤곽선이다. lung_contours()의 결과를 넣고, 안 그릴 칸은 None.
@@ -47,7 +49,7 @@ def build_compare_figure(
                 type="rect",
                 x0=roi["x"] - 0.5, y0=roi["y"] - 0.5,
                 x1=roi["x"] + roi["w"] - 0.5, y1=roi["y"] + roi["h"] - 0.5,
-                line=dict(color="red", width=2), row=1, col=col,
+                line=ROI_LINE, row=1, col=col,
             )
         if contours is not None and contours[col - 1]:
             for label, lines in contours[col - 1].items():
@@ -95,7 +97,7 @@ def roi_from_box(box: dict, shape: tuple) -> dict | None:
     height, width = shape
     x0, x1 = sorted(box["x"])
     y0, y1 = sorted(box["y"])
-    # 픽셀 i는 i-0.5 ~ i+0.5 칸이라서, 0.5를 더한 뒤 내림하면 칸 번호가 된다 (빨간 사각형 그리기의 반대)
+    # 픽셀 i는 i-0.5 ~ i+0.5 칸이라서, 0.5를 더한 뒤 내림하면 칸 번호가 된다 (ROI 사각형 그리기의 반대)
     left = max(0, math.floor(x0 + 0.5))
     right = min(width, math.floor(x1 + 0.5))
     top = max(0, math.floor(y0 + 0.5))
