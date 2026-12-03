@@ -35,6 +35,7 @@ def _load_model():
         modelname="R231",
         force_cpu=True,
         tqdm_disable=True,
+        batch_size=4,  # 서버 메모리(1.9GB)가 작아서 한 번에 4장씩만 계산
     )
 
 
