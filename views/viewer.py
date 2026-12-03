@@ -17,7 +17,9 @@ from modules.db import get_db_or_none
 from modules.lung_overlay import LUNG_COLORS, lung_areas, lung_contours
 from modules.paths import data_path
 from modules.permissions import can_edit
-from modules.plane_view import available_planes, case_spacing, fit_roi, mask_slice, position_text, start_position
+from modules.plane_view import (
+    available_planes, case_spacing, figure_height, fit_roi, mask_slice, position_text, start_position,
+)
 from modules.process_log import list_process_logs
 from modules.result_image import save_processed_result
 from modules.roi import roi_histogram, roi_stats
@@ -50,6 +52,9 @@ def load_case_mask(case_id: str):
     return load_volume_mask(case_id)
 
 
+# 판독 화면은 영상이 주인공이라 들어올 때 사이드바를 접는다. 사용자가 펼치면 그대로 둔다
+st.set_page_config(initial_sidebar_state="collapsed")
+
 uid, role = require_login()
 db = get_db_or_none()
 
@@ -58,7 +63,7 @@ if not cases:
     st.info("볼 수 있는 케이스가 없습니다.")
     st.stop()
 
-left, right = st.columns([3, 1], gap="medium")
+left, right = st.columns([4, 1], gap="medium")
 
 # ---------- 케이스 선택 (오른쪽) ----------
 CASE_KEY = "viewer_case_id"
@@ -290,7 +295,10 @@ corners = (
         "br": measure_text,
     },
 )
-fig = build_compare_figure(original, processed, roi if roi_ok else None, contours=contours, corners=corners)
+fig = build_compare_figure(
+    original, processed, roi if roi_ok else None, contours=contours, corners=corners,
+    height=figure_height(original.shape),
+)
 image_box.plotly_chart(
     fig, key=FIGURE_KEY, on_select="rerun", selection_mode="box",
     config={"scrollZoom": True, "displaylogo": False},
