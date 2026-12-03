@@ -8,3 +8,8 @@ raw_dicom/
 processed_ct/
 .DS_Store
 data/
+
+# 전처리 임시 산출물
+c002_continuous_78/
+eval_lung_seg_pngs/
+*.zip
