@@ -1,4 +1,4 @@
-"""CT 영상 뷰어: 케이스·슬라이스 선택, 원본·결과 비교, ROI 분석, AI 폐 분할, 처리 이력 (역할 C)."""
+"""CT 영상 뷰어: 케이스·슬라이스·단면 선택, 원본·결과 비교, ROI 분석, AI 폐 분할, 처리 이력 (역할 C)."""
 import html
 import time
 
@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 from PIL import Image
 
-from algorithms.lung_seg import ai_available, segment_lungs
+from algorithms.lung_seg import ai_available, load_volume_mask, segment_lungs
 from algorithms.otsu import otsu_value
 from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
 from modules.auth import require_login
@@ -17,12 +17,14 @@ from modules.db import get_db_or_none
 from modules.lung_overlay import LUNG_COLORS, lung_areas, lung_contours
 from modules.paths import data_path
 from modules.permissions import can_edit
+from modules.plane_view import available_planes, case_spacing, fit_roi, mask_slice, position_text, start_position
 from modules.process_log import list_process_logs
 from modules.result_image import save_processed_result
 from modules.roi import roi_histogram, roi_stats
 from modules.slice_repository import list_slices
 from modules.ui import format_time, status_text, user_label
 from modules.viewer_figure import build_compare_figure, roi_from_box
+from modules.volume import PLANE_LABELS, plane_size, reslice, stack_slices
 
 FIGURE_KEY = "viewer_figure"
 ROI_KEYS = ("x", "y", "w", "h")
@@ -34,6 +36,18 @@ def run_lung_seg(img: np.ndarray) -> tuple[np.ndarray, float]:
     start = time.perf_counter()
     mask = segment_lungs(img)
     return mask, time.perf_counter() - start
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def load_volume(file_paths: tuple[str, ...]) -> np.ndarray:
+    """관상·시상면용: 횡단면 PNG를 번호 순서대로 3차원으로 쌓는다."""
+    return stack_slices([np.array(Image.open(data_path(p)).convert("L")) for p in file_paths])
+
+
+@st.cache_data(show_spinner=False, max_entries=4, ttl=600)
+def load_case_mask(case_id: str):
+    """시리즈 전체를 미리 분할해 저장한 3차원 AI 마스크. 없으면 None."""
+    return load_volume_mask(case_id)
 
 
 uid, role = require_login()
@@ -66,21 +80,55 @@ if not slices:
     right.info("이 케이스에 등록된 슬라이스가 없습니다.")
     st.stop()
 
+# ---------- 단면 선택 (오른쪽) ----------
+# 간격 정보(pixel_spacing_mm, slice_spacing_mm)가 있는 연속 시리즈만 관상·시상면을 연다
+spacing = case_spacing(case)
+planes = available_planes(spacing, len(slices))
+with right:
+    if len(planes) > 1:
+        plane = st.radio(
+            "단면", planes, format_func=PLANE_LABELS.get, horizontal=True, key=f"plane_{case['case_id']}",
+        )
+    else:
+        plane = "axial"
+        if len(slices) > 1 and spacing is None:
+            st.caption("간격 정보가 없는 케이스는 횡단면만 볼 수 있습니다.")
+axial = plane == "axial"
+
 # ---------- 왼쪽: 영상 → 상태 표시줄 → 슬라이스 슬라이더 순서로 자리 잡기 ----------
 image_box = left.container()
 status_box = left.container()
-if len(slices) > 1:
-    position = left.slider("슬라이스", 1, len(slices), 1, key=f"slice_{case['case_id']}")
+volume = None
+if axial:
+    n_positions = len(slices)
+else:
+    try:
+        with st.spinner("시리즈를 불러오는 중입니다..."):
+            volume = load_volume(tuple(s["file_path"] for s in slices))
+    except (OSError, ValueError) as e:
+        st.error(f"시리즈를 불러올 수 없습니다: {e}")
+        st.stop()
+    n_positions = plane_size(volume, plane)
+if n_positions > 1:
+    slider_key = f"slice_{case['case_id']}" if axial else f"slice_{case['case_id']}_{plane}"
+    slider_label = "슬라이스" if axial else f"{PLANE_LABELS[plane]} 위치"
+    position = left.slider(slider_label, 1, n_positions, start_position(plane, n_positions), key=slider_key)
 else:
     position = 1
-current = slices[position - 1]
-image_id = current["image_id"]
+index = position - 1
 
-try:
-    original = np.array(Image.open(data_path(current["file_path"])).convert("L"))
-except (OSError, ValueError) as e:
-    st.error(f"영상을 열 수 없습니다: {e}")
-    st.stop()
+if axial:
+    current = slices[index]
+    image_id = current["image_id"]
+    try:
+        original = np.array(Image.open(data_path(current["file_path"])).convert("L"))
+    except (OSError, ValueError) as e:
+        st.error(f"영상을 열 수 없습니다: {e}")
+        st.stop()
+else:
+    # 관상·시상면은 횡단면을 쌓아 다시 만든 화면이라 슬라이스 하나(image_id)에 묶이지 않는다
+    image_id = None
+    original = reslice(volume, plane, index, spacing)
 height, width = original.shape
 
 # ---------- 필터 선택 (오른쪽) ----------
@@ -107,23 +155,40 @@ except ValueError as e:
 measurable = uses_quality_metrics(key)
 
 # ---------- AI 폐 분할 (오른쪽) ----------
-# torch를 설치할 수 없는 환경(macOS 13 등)과 이진화 결과(Otsu)에서는 끈다
+# 횡단면: 2차원 모델을 원본·결과에 바로 돌린다 (torch를 설치할 수 없는 환경에서는 끈다)
+# 관상·시상면: 시리즈 전체를 미리 분할해 저장한 3차원 마스크를 지금 단면으로 잘라 원본 위에 그린다
+# 이진화 결과(Otsu)는 어느 단면이든 대상이 아니다
 ai_ready = ai_available()
+mask_cut = None
+if not axial:
+    try:
+        mask3d = load_case_mask(case["case_id"])
+    except Exception:
+        mask3d = None
+    mask_cut = mask_slice(mask3d, volume.shape, plane, index, spacing)
+ai_possible = measurable and (ai_ready if axial else mask_cut is not None)
 with right:
     show_ai = st.checkbox(
-        "AI 폐 분할", key="viewer_ai", disabled=not (ai_ready and measurable),
-        help="사전학습 모델(lungmask U-net R231)로 좌·우 폐를 찾아 윤곽선으로 표시합니다.",
+        "AI 폐 분할", key="viewer_ai", disabled=not ai_possible,
+        help="사전학습 모델(lungmask U-net R231)로 좌·우 폐를 찾아 윤곽선으로 표시합니다. "
+             "관상·시상면은 시리즈 전체를 분할한 3차원 결과를 잘라서 보여 줍니다.",
     )
-    if not ai_ready:
-        st.caption("이 환경에서는 AI 분할을 쓸 수 없습니다.")
-    elif not measurable:
+    if not measurable:
         st.caption("이진화 결과는 AI 분할 대상이 아닙니다.")
-show_ai = show_ai and ai_ready and measurable
+    elif axial and not ai_ready:
+        st.caption("이 환경에서는 AI 분할을 쓸 수 없습니다.")
+    elif not axial and mask_cut is None:
+        st.caption("이 시리즈의 3차원 AI 결과가 아직 없습니다.")
+show_ai = show_ai and ai_possible
 
 contours = None
 areas = None
 ai_seconds = None
-if show_ai:
+if show_ai and not axial:
+    # 3차원 마스크는 원본 시리즈로 계산한 것이라 원본 칸에만 그린다
+    contours = (lung_contours(mask_cut), None)
+    areas = (lung_areas(mask_cut), None)
+elif show_ai:
     try:
         with st.spinner("AI가 폐 영역을 찾는 중입니다..."):
             mask_before, sec_before = run_lung_seg(original)
@@ -148,13 +213,13 @@ if boxes and boxes[-1] != st.session_state.get("roi_box_used"):
             st.session_state[f"roi_{k}"] = picked[k]
     st.session_state["roi_box_used"] = boxes[-1]
 
-# 처음 열 때는 가운데 64픽셀, 다른 크기 영상으로 바뀌면 범위 안으로 맞춘다
-size = min(64, width, height)
-defaults = {"x": (width - size) // 2, "y": (height - size) // 2, "w": size, "h": size}
+# 처음 열 때는 가운데 64픽셀. 케이스·단면이 바뀌어 영상 크기가 달라지면 ROI 전체가 영상 안에 들어오게 당긴다
+roi_size = min(64, width, height)
+defaults = {"x": (width - roi_size) // 2, "y": (height - roi_size) // 2, "w": roi_size, "h": roi_size}
 limits = {"x": (0, width - 1), "y": (0, height - 1), "w": (1, width), "h": (1, height)}
+fitted = fit_roi({k: st.session_state.get(f"roi_{k}", defaults[k]) for k in ROI_KEYS}, width, height)
 for k in ROI_KEYS:
-    low, high = limits[k]
-    st.session_state[f"roi_{k}"] = min(max(st.session_state.get(f"roi_{k}", defaults[k]), low), high)
+    st.session_state[f"roi_{k}"] = fitted[k]
 
 if measurable:
     with right.expander("ROI 직접 입력 (픽셀)"):
@@ -190,10 +255,10 @@ def describe(specs, values):
 param_text = describe(ALGORITHMS[key]["params"], params)
 
 
-def ai_legend(area):
+def ai_legend(area, title="AI 폐 분할"):
     """AI 결과 칸 왼쪽 아래 글자. 색 네모로 어느 윤곽선이 어느 폐인지 보여준다."""
     return (
-        "AI 폐 분할<br>"
+        f"{title}<br>"
         f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {area['right']:,} px<br>"
         f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {area['left']:,} px"
     )
@@ -202,7 +267,8 @@ def ai_legend(area):
 # PACS처럼 영상 위 네 모서리에 검사·처리 정보를 깐다. 환자 정보는 쓰지 않고 케이스 ID만 쓴다
 window = case.get("window_setting") or {}
 window_text = f"W {window['width']} / C {window['center']}" if {"width", "center"} <= window.keys() else ""
-slice_text = f"Img {position}/{len(slices)}"
+slice_text = position_text(plane, position, n_positions)
+ai_title = "AI 폐 분할" if axial else "3D AI 폐 분할"
 if roi_ok:
     measure_text = f"ROI 표준편차 {before['std']:.1f} → {after['std']:.1f}"
 elif threshold is not None:
@@ -214,13 +280,13 @@ corners = (
         "tl": f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
               f"{case.get('body_part', '-')} · {case.get('slice_thickness_mm', '-')} mm",
         "tr": f"{slice_text}<br>원본",
-        "bl": ai_legend(areas[0]) if areas else f"{width}×{height}",
+        "bl": ai_legend(areas[0], ai_title) if areas else f"{width}×{height}",
         "br": window_text,
     },
     {
         "tl": f"{html.escape(short_name)}<br>{html.escape(param_text)}",
         "tr": f"{slice_text}<br>처리 결과",
-        "bl": ai_legend(areas[1]) if areas else "",
+        "bl": ai_legend(areas[1], ai_title) if areas and areas[1] else "",
         "br": measure_text,
     },
 )
@@ -257,7 +323,13 @@ if roi_ok:
 
 # ---------- 결과 저장 (오른쪽) ----------
 with right:
-    if can_edit(role, uid, case):
+    if not can_edit(role, uid, case):
+        st.caption("이 케이스는 보기만 할 수 있습니다.")
+    elif not axial:
+        # 관상·시상면은 같은 케이스·필터로 언제든 다시 만들 수 있어서, 이력은 횡단면(image_id)에만 남긴다
+        st.button("이 결과 저장", disabled=True)
+        st.caption("관상·시상면 결과 저장은 지원하지 않습니다. 횡단면에서 저장해 주세요.")
+    else:
         if st.button("이 결과 저장", disabled=measurable and not roi_ok):
             if measurable:
                 metrics = {
@@ -275,13 +347,13 @@ with right:
                 st.error(f"저장하지 못했습니다: {e}")
             else:
                 st.success("처리 결과를 저장했습니다.")
-    else:
-        st.caption("이 케이스는 보기만 할 수 있습니다.")
 
 # ---------- 이 슬라이스의 처리 이력 (아래) ----------
 st.subheader("처리 이력")
-logs = list_process_logs(image_id, firestore_client=db)
-if not logs:
+logs = list_process_logs(image_id, firestore_client=db) if image_id else []
+if image_id is None:
+    st.caption("처리 이력은 횡단면 슬라이스마다 남습니다. 횡단면으로 바꾸면 볼 수 있습니다.")
+elif not logs:
     st.caption("이 슬라이스에 저장된 처리 이력이 없습니다.")
 else:
     rows = []

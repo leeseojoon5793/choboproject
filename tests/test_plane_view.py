@@ -1,0 +1,83 @@
+import math
+
+import numpy as np
+import pytest
+
+from modules.plane_view import available_planes, case_spacing, fit_roi, mask_slice, position_text, start_position
+
+SPACING = {"pixel": [0.7422, 0.7422], "slice": 3.0}
+
+
+def test_case_spacing_reads_case_fields():
+    case = {"pixel_spacing_mm": [0.7422, 0.7422], "slice_spacing_mm": 3.0}
+    assert case_spacing(case) == SPACING
+
+
+def test_case_spacing_accepts_int_and_tuple():
+    assert case_spacing({"pixel_spacing_mm": (1, 1), "slice_spacing_mm": 2}) == {"pixel": [1.0, 1.0], "slice": 2.0}
+
+
+@pytest.mark.parametrize("case", [
+    {},
+    {"pixel_spacing_mm": [0.7, 0.7]},
+    {"slice_spacing_mm": 3.0},
+    {"pixel_spacing_mm": [0.7], "slice_spacing_mm": 3.0},
+    {"pixel_spacing_mm": "0.7", "slice_spacing_mm": 3.0},
+    {"pixel_spacing_mm": [0.7, 0.7], "slice_spacing_mm": 0},
+    {"pixel_spacing_mm": [0.7, -0.7], "slice_spacing_mm": 3.0},
+    {"pixel_spacing_mm": [0.7, 0.7], "slice_spacing_mm": True},
+    {"pixel_spacing_mm": [0.7, 0.7], "slice_spacing_mm": math.nan},
+    {"pixel_spacing_mm": [0.7, 0.7], "slice_spacing_mm": "3"},
+])
+def test_case_spacing_missing_or_bad_is_none(case):
+    assert case_spacing(case) is None
+
+
+def test_planes_need_spacing_and_series():
+    assert available_planes(None, 78) == ("axial",)
+    assert available_planes(SPACING, 1) == ("axial",)
+    assert available_planes(SPACING, 78) == ("axial", "coronal", "sagittal")
+
+
+def test_start_position():
+    assert start_position("axial", 78) == 1
+    assert start_position("coronal", 512) == 257
+    assert start_position("sagittal", 512) == 171
+
+
+def test_position_text():
+    assert position_text("axial", 3, 4) == "Img 3/4"
+    assert position_text("coronal", 257, 512) == "관상면 257/512"
+    assert position_text("sagittal", 171, 512) == "시상면 171/512"
+
+
+def test_mask_slice_cuts_and_keeps_labels():
+    mask = np.zeros((4, 6, 8), np.uint8)
+    mask[1:3, :, :4] = 1
+    mask[1:3, :, 4:] = 2
+    cut = mask_slice(mask, (4, 6, 8), "coronal", 2, {"pixel": [0.5, 0.5], "slice": 2.0})
+    assert cut.shape == (16, 8)
+    assert set(np.unique(cut)) == {0, 1, 2}
+
+
+def test_mask_slice_none_when_missing_or_wrong_shape():
+    assert mask_slice(None, (4, 6, 8), "coronal", 0, SPACING) is None
+    assert mask_slice(np.zeros((3, 6, 8), np.uint8), (4, 6, 8), "coronal", 0, SPACING) is None
+
+
+def test_fit_roi_keeps_roi_inside_smaller_image():
+    # 512×512에서 쓰던 ROI를 256×256 영상으로 가져오면 안쪽으로 당긴다
+    assert fit_roi({"x": 224, "y": 224, "w": 64, "h": 64}, 256, 256) == {"x": 192, "y": 192, "w": 64, "h": 64}
+
+
+def test_fit_roi_shrinks_roi_larger_than_image():
+    assert fit_roi({"x": 10, "y": 0, "w": 400, "h": 400}, 512, 315) == {"x": 10, "y": 0, "w": 400, "h": 315}
+
+
+def test_fit_roi_leaves_valid_roi_alone():
+    roi = {"x": 100, "y": 50, "w": 64, "h": 64}
+    assert fit_roi(roi, 512, 315) == roi
+
+
+def test_fit_roi_fixes_negative_and_zero():
+    assert fit_roi({"x": -5, "y": -1, "w": 0, "h": 0}, 256, 256) == {"x": 0, "y": 0, "w": 1, "h": 1}

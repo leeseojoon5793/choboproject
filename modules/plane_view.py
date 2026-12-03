@@ -1,0 +1,61 @@
+"""뷰어의 단면(횡단·관상·시상) 보기용 계산 (역할 C). Streamlit 없이 돌아간다."""
+import math
+
+import numpy as np
+
+from modules.volume import PLANE_LABELS, PLANES, reslice
+
+AXIAL_ONLY = ("axial",)
+
+
+def case_spacing(case: dict) -> dict | None:
+    """케이스 정보의 간격 값을 reslice용 {"pixel": [행 mm, 열 mm], "slice": mm}로 바꾼다. 없거나 잘못되면 None."""
+    pixel = case.get("pixel_spacing_mm")
+    slice_mm = case.get("slice_spacing_mm")
+    if not isinstance(pixel, (list, tuple)) or len(pixel) != 2:
+        return None
+    values = [*pixel, slice_mm]
+    if any(isinstance(v, bool) or not isinstance(v, (int, float)) for v in values):
+        return None
+    if any(not math.isfinite(v) or v <= 0 for v in values):
+        return None
+    return {"pixel": [float(pixel[0]), float(pixel[1])], "slice": float(slice_mm)}
+
+
+def available_planes(spacing: dict | None, n_slices: int) -> tuple[str, ...]:
+    """간격 정보가 있고 슬라이스가 2장 이상일 때만 관상·시상면을 연다."""
+    if spacing is None or n_slices < 2:
+        return AXIAL_ONLY
+    return PLANES
+
+
+def start_position(plane: str, size: int) -> int:
+    """슬라이더의 처음 위치(1부터). 시상면 가운데는 척추·심장이라 폐가 보이는 너비 1/3 지점에서 시작한다."""
+    if plane == "coronal":
+        return size // 2 + 1
+    if plane == "sagittal":
+        return size // 3 + 1
+    return 1
+
+
+def position_text(plane: str, position: int, size: int) -> str:
+    """모서리·상태 표시줄에 쓰는 위치 글자."""
+    if plane == "axial":
+        return f"Img {position}/{size}"
+    return f"{PLANE_LABELS[plane]} {position}/{size}"
+
+
+def mask_slice(mask: np.ndarray | None, volume_shape: tuple, plane: str, index: int, spacing: dict) -> np.ndarray | None:
+    """3차원 AI 마스크를 지금 보는 단면으로 자른다. 마스크가 없거나 시리즈와 크기가 다르면 None."""
+    if mask is None or mask.shape != tuple(volume_shape):
+        return None
+    return reslice(mask, plane, index, spacing, is_mask=True)
+
+
+def fit_roi(roi: dict, width: int, height: int) -> dict:
+    """영상 크기가 바뀌어도 ROI가 영상 안에 들어오게 맞춘다. 크기를 먼저 줄이고, 그다음 위치를 안쪽으로 당긴다."""
+    w = min(max(int(roi["w"]), 1), width)
+    h = min(max(int(roi["h"]), 1), height)
+    x = min(max(int(roi["x"]), 0), width - w)
+    y = min(max(int(roi["y"]), 0), height - h)
+    return {"x": x, "y": y, "w": w, "h": h}
