@@ -10,9 +10,6 @@ from algorithms.quality import validate_image
 WINDOW_CENTER = -600
 WINDOW_WIDTH = 1500
 
-# 3차원 폐 마스크 저장 위치
-LUNG_MASK_DIR = Path(__file__).resolve().parents[1] / "data" / "lung_masks"
-
 
 def png_to_hu(
     img: np.ndarray,
@@ -100,6 +97,12 @@ def segment_volume(volume: np.ndarray) -> np.ndarray:
     return mask.astype(np.uint8)
 
 
+def _mask_dir() -> Path:
+    from modules.paths import get_data_dir
+
+    return get_data_dir() / "lung_masks"
+
+
 def _mask_path(case_id: str) -> Path:
     """케이스 ID를 검사하고 마스크 저장 경로 반환."""
     if not isinstance(case_id, str) or not case_id.strip():
@@ -111,7 +114,7 @@ def _mask_path(case_id: str) -> Path:
     if "/" in case_id or "\\" in case_id:
         raise ValueError("case_id에 경로 구분자를 사용할 수 없습니다.")
 
-    return LUNG_MASK_DIR / f"{case_id}.npy"
+    return _mask_dir() / f"{case_id}.npy"
 
 
 def save_volume_mask(case_id: str, mask: np.ndarray) -> None:
@@ -119,7 +122,7 @@ def save_volume_mask(case_id: str, mask: np.ndarray) -> None:
     3차원 폐 마스크 저장.
 
     저장 위치:
-        data/lung_masks/<case_id>.npy
+        data_dir/lung_masks/<case_id>.npy
     """
     if not isinstance(mask, np.ndarray):
         raise TypeError("마스크는 numpy 배열이어야 합니다.")

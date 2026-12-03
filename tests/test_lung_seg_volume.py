@@ -72,8 +72,8 @@ def test_segment_volume_rejects_wrong_model_shape(monkeypatch):
 def test_save_and_load_volume_mask(tmp_path, monkeypatch):
     monkeypatch.setattr(
         lung_seg,
-        "LUNG_MASK_DIR",
-        tmp_path / "lung_masks",
+        "_mask_dir",
+        lambda: tmp_path / "lung_masks",
     )
 
     mask = np.zeros((3, 8, 8), dtype=np.uint8)
@@ -93,8 +93,8 @@ def test_save_and_load_volume_mask(tmp_path, monkeypatch):
 def test_load_volume_mask_returns_none_when_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(
         lung_seg,
-        "LUNG_MASK_DIR",
-        tmp_path / "lung_masks",
+        "_mask_dir",
+        lambda: tmp_path / "lung_masks",
     )
 
     assert load_volume_mask("C999") is None
@@ -103,8 +103,8 @@ def test_load_volume_mask_returns_none_when_missing(tmp_path, monkeypatch):
 def test_save_volume_mask_rejects_invalid_input(tmp_path, monkeypatch):
     monkeypatch.setattr(
         lung_seg,
-        "LUNG_MASK_DIR",
-        tmp_path / "lung_masks",
+        "_mask_dir",
+        lambda: tmp_path / "lung_masks",
     )
 
     with pytest.raises(TypeError):
