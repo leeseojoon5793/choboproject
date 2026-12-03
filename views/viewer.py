@@ -7,7 +7,7 @@ import pandas as pd
 import streamlit as st
 from PIL import Image
 
-from algorithms.lung_seg import ai_available, segment_lungs
+from algorithms.lung_seg import ai_available, load_volume_mask, segment_lungs
 from algorithms.otsu import otsu_value
 from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
 from modules.auth import require_login
@@ -25,11 +25,6 @@ from modules.slice_repository import list_slices
 from modules.ui import format_time, status_text, user_label
 from modules.viewer_figure import build_compare_figure, roi_from_box
 from modules.volume import PLANE_LABELS, plane_size, reslice, stack_slices
-
-try:  # 3차원 AI 마스크 불러오기는 보명님 PR(segment_volume)에서 추가된다. 머지 후 일반 import로 바꾼다
-    from algorithms.lung_seg import load_volume_mask
-except ImportError:
-    load_volume_mask = None
 
 FIGURE_KEY = "viewer_figure"
 ROI_KEYS = ("x", "y", "w", "h")
@@ -52,7 +47,7 @@ def load_volume(file_paths: tuple[str, ...]) -> np.ndarray:
 @st.cache_data(show_spinner=False, max_entries=4, ttl=600)
 def load_case_mask(case_id: str):
     """시리즈 전체를 미리 분할해 저장한 3차원 AI 마스크. 없으면 None."""
-    return None if load_volume_mask is None else load_volume_mask(case_id)
+    return load_volume_mask(case_id)
 
 
 uid, role = require_login()
