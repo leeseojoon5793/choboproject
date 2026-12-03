@@ -58,9 +58,6 @@ def move_slice(slider_key: str, delta: int, size: int) -> None:
     st.session_state[slider_key] = step_position(st.session_state[slider_key], delta, size)
 
 
-# 판독 화면은 영상이 주인공이라 들어올 때 사이드바를 접는다. 사용자가 펼치면 그대로 둔다
-st.set_page_config(initial_sidebar_state="collapsed")
-
 uid, role = require_login()
 db = get_db_or_none()
 
