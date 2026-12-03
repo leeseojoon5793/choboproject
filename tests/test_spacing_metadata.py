@@ -55,3 +55,22 @@ def test_register_case_persists_spacing_fields(tmp_path):
     )
     assert case_doc["pixel_spacing_mm"] == [0.7422, 0.7422]
     assert case_doc["slice_spacing_mm"] == 3.0
+
+
+def test_register_case_default_spacing_backward_compatible(tmp_path):
+    case_doc = register_case(
+        case_id="C002_LEGACY_TEST",
+        title="기존 방식 케이스 등록 하위 호환 테스트",
+        created_by="register-user",
+        file_name="slice_001.png",
+        file_bytes=_sample_png_bytes(),
+        data_dir=tmp_path,
+    )
+    assert case_doc["pixel_spacing_mm"] == [1.0, 1.0]
+    assert case_doc["slice_spacing_mm"] == 1.5
+
+
+def test_validate_spacing_metadata_rounding():
+    px, sl = validate_spacing_metadata([0.7421875, 0.7421875], 2.99999)
+    assert px == [0.7422, 0.7422]
+    assert sl == 3.0
