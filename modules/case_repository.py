@@ -5,6 +5,7 @@ from modules.case_validator import (
     CaseValidationError,
     validate_case_id,
     validate_image_file,
+    validate_spacing_metadata,
 )
 
 DEFAULT_DATA_DIR = Path("data")
@@ -141,6 +142,8 @@ def register_case(
     model: str = "Somatom Definition Flash",
     body_part: str = "CHEST",
     slice_thickness_mm: float = 1.5,
+    pixel_spacing_mm: list[float] | tuple[float, float] | None = None,
+    slice_spacing_mm: float | int | None = None,
     total_slices: int = 1,
     window_setting: dict | None = None,
     image_dir: Path | None = None,
@@ -162,6 +165,10 @@ def register_case(
     target_root = Path(image_dir) if image_dir is not None else (base_dir / "low_dose_images")
 
     local_cases = {} if firestore_client is not None else _load_json_dict(db_path)
+    cleaned_pixel_spacing, cleaned_slice_spacing = validate_spacing_metadata(
+        pixel_spacing_mm, slice_spacing_mm
+    )
+
     cleaned_id = validate_case_id(
         case_id,
         existing_ids=None if firestore_client is not None else set(local_cases.keys()),
@@ -178,6 +185,8 @@ def register_case(
         "model": model,
         "body_part": body_part,
         "slice_thickness_mm": float(slice_thickness_mm),
+        "pixel_spacing_mm": cleaned_pixel_spacing,
+        "slice_spacing_mm": cleaned_slice_spacing,
         "total_slices": int(total_slices),
         "window_setting": window_setting or {"center": -600, "width": 1500},
         "storage_paths": {

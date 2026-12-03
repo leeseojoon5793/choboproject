@@ -18,6 +18,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "pydicom>=3.0.2",
     "pytest>=9.2.0",
 ]
 ai = [
