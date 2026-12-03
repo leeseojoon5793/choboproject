@@ -156,9 +156,9 @@ def show_roi_inputs(img):
 
 def show_roi_image(img, flat_roi, lesion_roi, background_roi):
     colors = {
-        "flat": "#00BFFF",
-        "lesion": "#FF4444",
-        "background": "#00CC66"
+        "flat": "#0068C9",
+        "lesion": "#FF2B2B",
+        "background": "#09AB3B"
     }
 
     labels = {
@@ -223,7 +223,7 @@ def show_roi_image(img, flat_roi, lesion_roi, background_roi):
 
     st.plotly_chart(
         fig,
-        use_container_width=True,
+        width="stretch",
         config={"displayModeBar": False}
     )
 
@@ -231,10 +231,7 @@ def show_roi_image(img, flat_roi, lesion_roi, background_roi):
 def show_recommendation():
     st.header("영상 품질 알고리즘 추천")
 
-    st.caption(
-        "CT 영상의 잡음 감소율과 경계 보존율을 분석하여 "
-        "적합한 필터를 추천합니다."
-    )
+    st.caption("영상 특성에 맞는 필터 설정을 비교하고 추천합니다.")
 
     uploaded_file = st.file_uploader(
         "CT 영상 업로드",
@@ -242,7 +239,7 @@ def show_recommendation():
     )
 
     if uploaded_file is None:
-        st.info("PNG 또는 JPG 영상을 업로드해 주세요.")
+        st.caption("PNG 또는 JPG 영상을 업로드해 주세요.")
         return
 
     file_bytes = np.frombuffer(
@@ -283,9 +280,9 @@ def show_recommendation():
         )
 
         st.markdown(
-            """
-            🔵 평평한 영역　 🔴 병변 영역　 🟢 주변 영역
-            """
+            ":blue[■] 평평한 영역　"
+            ":red[■] 병변 영역　"
+            ":green[■] 주변 영역"
         )
 
     with right:
@@ -391,35 +388,22 @@ def show_recommendation():
             else:
                 display_name = best["설정"]
 
-            st.success("추천 분석이 완료되었습니다!")
+            st.markdown("**추천 알고리즘**")
+            st.markdown(f"### {display_name}")
 
-            st.metric(
-                "추천 알고리즘",
-                display_name
-            )
+            score_col, noise_col, edge_col = st.columns(3)
 
-            st.metric(
-                "추천 점수",
-                f"{best['점수']:.2f}점"
-            )
+            with score_col:
+                st.caption("추천 점수")
+                st.write(f"{best['점수']:.2f}점")
 
-            st.divider()
+            with noise_col:
+                st.caption("잡음 감소율")
+                st.write(f"{best['잡음 감소율'] * 100:.2f}%")
 
-            st.markdown("**품질 평가 결과**")
-
-            col1, col2 = st.columns(2)
-
-            with col1:
-                st.metric(
-                    "잡음 감소율",
-                    f"{best['잡음 감소율'] * 100:.2f}%"
-                )
-
-            with col2:
-                st.metric(
-                    "경계 보존율",
-                    f"{best['경계 보존율'] * 100:.2f}%"
-                )
+            with edge_col:
+                st.caption("경계 보존율")
+                st.write(f"{best['경계 보존율'] * 100:.2f}%")
 
             if best["경계 보존율"] > 1.0:
                 st.info(
@@ -441,13 +425,13 @@ def show_recommendation():
                 best_img,
                 caption="추천 필터 적용 영상",
                 clamp=True,
-                use_container_width=True
+                width="stretch"
             )
 
             with st.expander("전체 알고리즘 비교"):
                 st.dataframe(
                     results,
-                    use_container_width=True,
+                    width="stretch",
                     hide_index=True,
                     column_config={
                         "설정": st.column_config.TextColumn(
