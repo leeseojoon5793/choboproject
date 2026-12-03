@@ -83,26 +83,38 @@ def filter_cases(cases, keyword="", status="all", assignee="all"):
     return res
 
 
-def _summary(cases):
+def _status_filter_bar(cases):
     counts = count_by_status(cases)
-    for col, status in zip(st.columns(len(STATUS_ORDER)), STATUS_ORDER):
-        col.metric(status_text(status), counts[status], border=True)
+    waiting_count = sum(counts[s] for s in WAITING)
+    labels = {
+        "all": f"전체 {len(cases)}",
+        "waiting": f"대기 {waiting_count}",
+        **{s: f"{STATUS_LABELS[s]} {counts[s]}" for s in STATUS_ORDER},
+    }
+    options = ["all", "waiting", *STATUS_ORDER]
+    selected = st.segmented_control(
+        "상태",
+        options,
+        default="all",
+        format_func=labels.get,
+        label_visibility="collapsed",
+        key="wl_status",
+    )
+    return selected or "all"
 
 
 def _filters(db, role, cases):
-    col1, col2, col3 = st.columns([3, 2, 2])
-    keyword = col1.text_input("검색", placeholder="케이스 ID 또는 제목", key="wl_keyword")
-
-    status_names = {"all": "전체", "waiting": "대기 (완료 제외)", **STATUS_LABELS}
-    status = col2.selectbox("상태", ["all", "waiting", *STATUS_ORDER],
-                            format_func=status_names.get, key="wl_status")
-
-    assignee = "all"
+    status = _status_filter_bar(cases)
     if role == "admin":
+        col1, col2 = st.columns([3, 2])
+        keyword = col1.text_input("검색", placeholder="케이스 ID 또는 제목", key="wl_keyword")
         uids = sorted({c["assignee"] for c in cases if c.get("assignee")})
         names = {"all": "전체", "none": "미배정"}
-        assignee = col3.selectbox("검토 담당", ["all", "none", *uids],
+        assignee = col2.selectbox("검토 담당", ["all", "none", *uids],
                                   format_func=lambda u: names.get(u) or user_label(db, u), key="wl_assignee")
+    else:
+        keyword = st.text_input("검색", placeholder="케이스 ID 또는 제목", key="wl_keyword")
+        assignee = "all"
     return keyword, status, assignee
 
 
@@ -176,7 +188,6 @@ def show_case_lists(uid, role):
         st.info("현재 표시할 검토 목록이 없습니다.")
         return
 
-    _summary(cases)
     keyword, status, assignee = _filters(db, role, cases)
     shown = filter_cases(cases, keyword, status, assignee)
 
