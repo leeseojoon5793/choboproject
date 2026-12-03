@@ -22,18 +22,16 @@ def _natural_sort_key(file_obj):
 st.set_page_config(page_title="케이스 등록", layout="wide")
 uid, role = require_login()
 
-st.title("새 케이스 등록")
+st.header("새 케이스 등록")
 
 if role not in ("register", "admin"):
     st.warning("케이스 등록은 등록 담당(register) 또는 관리 담당(admin)만 이용할 수 있습니다.")
     st.stop()
 
-st.subheader("장비 및 프로토콜 기본값 (고정)")
-col1, col2, col3, col4 = st.columns(4)
-col1.metric("제조사", FIXED_MANUFACTURER)
-col2.metric("장비 모델", FIXED_MODEL)
-col3.metric("촬영 부위", FIXED_BODY_PART)
-col4.metric("슬라이스 두께", f"{FIXED_SLICE_THICKNESS_MM} mm")
+st.caption(
+    f"장비 고정값: {FIXED_MANUFACTURER} {FIXED_MODEL} · "
+    f"{FIXED_BODY_PART} · 슬라이스 두께 {FIXED_SLICE_THICKNESS_MM} mm"
+)
 
 is_continuous_series = st.checkbox("연속 시리즈 (관상·시상면 보기용)", value=False)
 
@@ -109,7 +107,7 @@ if submitted:
                     )
 
                 st.success(
-                    f"케이스 '{case_doc['case_id']}' 등록이 완료되었습니다! (총 {total_slices}장 슬라이스)"
+                    f"케이스 '{case_doc['case_id']}' 등록이 완료되었습니다 (총 {total_slices}장 슬라이스)"
                 )
             except CaseValidationError as e:
                 st.error(f"입력값 검증 실패: {e}")
