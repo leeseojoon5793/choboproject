@@ -20,7 +20,7 @@ def recommend_page():
 case_list = st.Page(case_list_page, title="케이스 목록", icon=":material/list:", default=True)
 register = st.Page("views/register.py", title="케이스 등록", icon=":material/upload_file:")
 viewer = st.Page("views/viewer.py", title="영상 판독", icon=":material/image:")
-recommend = st.Page(recommend_page, title="필터 추천", icon=":material/auto_awesome:")
+recommend = st.Page(recommend_page, title="필터 추천", icon=":material/tune:")
 
 # 역할별로 필요한 메뉴만 보여줌 (권한 검사는 각 페이지와 함수 안에서 따로 함)
 MENUS = {
