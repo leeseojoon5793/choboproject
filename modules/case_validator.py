@@ -79,3 +79,38 @@ def validate_image_file(file_name: str, file_bytes: bytes) -> dict:
         "mode": mode,
         "size_bytes": len(file_bytes),
     }
+
+
+def validate_spacing_metadata(
+    pixel_spacing_mm: list[float] | tuple[float, float] | None,
+    slice_spacing_mm: float | int | None,
+) -> tuple[list[float], float]:
+    """픽셀 간격 [행, 열](mm)과 슬라이스 간격(mm)의 유효성을 검증하고 정규화한다."""
+    if pixel_spacing_mm is None:
+        cleaned_pixel = [1.0, 1.0]
+    else:
+        if (
+            not isinstance(pixel_spacing_mm, (list, tuple))
+            or len(pixel_spacing_mm) != 2
+        ):
+            raise CaseValidationError("pixel_spacing_mm은 [행, 열] 형태의 2개 숫자여야 합니다.")
+        try:
+            row_sp = float(pixel_spacing_mm[0])
+            col_sp = float(pixel_spacing_mm[1])
+        except (TypeError, ValueError):
+            raise CaseValidationError("pixel_spacing_mm 값은 숫자여야 합니다.")
+        if row_sp <= 0 or col_sp <= 0:
+            raise CaseValidationError("pixel_spacing_mm 값은 0보다 커야 합니다.")
+        cleaned_pixel = [round(row_sp, 4), round(col_sp, 4)]
+
+    if slice_spacing_mm is None:
+        cleaned_slice = 1.5
+    else:
+        try:
+            cleaned_slice = round(float(slice_spacing_mm), 4)
+        except (TypeError, ValueError):
+            raise CaseValidationError("slice_spacing_mm 값은 숫자여야 합니다.")
+        if cleaned_slice <= 0:
+            raise CaseValidationError("slice_spacing_mm 값은 0보다 커야 합니다.")
+
+    return cleaned_pixel, cleaned_slice
