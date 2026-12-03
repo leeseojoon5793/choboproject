@@ -207,8 +207,20 @@ def main(folder: Path) -> None:
 
     setting_tag = safe_filename(best_setting)
 
-    # 가장 잘된 사례 저장
+    # 가장 잘된 사례: 처리 안 함 이미지 저장
     best_path = best_slice["path"]
+    best_baseline_output = output_dir / (
+        f"lung_seg_diff_best_{best_path.stem}_baseline.png"
+    )
+
+    save_difference_image(
+        load(best_path),
+        references[best_path],
+        best_slice["baseline"]["candidate_mask"],
+        best_baseline_output,
+    )
+
+    # 가장 잘된 사례: 1위 설정 이미지 저장
     best_output = output_dir / (
         f"lung_seg_diff_best_{best_path.stem}_{setting_tag}.png"
     )
@@ -220,8 +232,20 @@ def main(folder: Path) -> None:
         best_output,
     )
 
-    # 가장 안 된 사례 저장
+    # 가장 안 된 사례: 처리 안 함 이미지 저장
     worst_path = worst_slice["path"]
+    worst_baseline_output = output_dir / (
+        f"lung_seg_diff_worst_{worst_path.stem}_baseline.png"
+    )
+
+    save_difference_image(
+        load(worst_path),
+        references[worst_path],
+        worst_slice["baseline"]["candidate_mask"],
+        worst_baseline_output,
+    )
+
+    # 가장 안 된 사례: 1위 설정 이미지 저장
     worst_output = output_dir / (
         f"lung_seg_diff_worst_{worst_path.stem}_{setting_tag}.png"
     )
@@ -241,13 +265,15 @@ def main(folder: Path) -> None:
         f"가장 잘된 사례: {best_path.name} "
         f"(불일치 {best_slice['winner']['diff_pixels']}픽셀)"
     )
-    print(f"저장 위치: {best_output}")
+    print(f"처리 안 함 이미지: {best_baseline_output}")
+    print(f"1위 설정 이미지: {best_output}")
 
     print(
         f"\n가장 안 된 사례: {worst_path.name} "
         f"(불일치 {worst_slice['winner']['diff_pixels']}픽셀)"
     )
-    print(f"저장 위치: {worst_output}")
+    print(f"처리 안 함 이미지: {worst_baseline_output}")
+    print(f"1위 설정 이미지: {worst_output}")
 
     print("\n빨간색 픽셀은 일반 선량 기준 마스크와 저선량 마스크가 다른 위치입니다.")
     print("주의: 일반 선량 기준 일치도는 정답 마스크와의 정확도를 의미하지 않습니다.")
