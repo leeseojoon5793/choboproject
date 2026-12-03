@@ -15,9 +15,9 @@ CORNERS = {
     "bl": dict(x=0.01, y=0.01, xanchor="left", yanchor="bottom", align="left"),
     "br": dict(x=0.99, y=0.01, xanchor="right", yanchor="bottom", align="right"),
 }
-PANEL_BORDERS = ("#2a3441", "#4c9aff")
+PANEL_BORDERS = ("#2a3441", "#4c9aff")  # 원본 칸, 결과 칸 (결과 칸을 지금 보고 있는 칸으로 강조)
 # ROI는 PACS 측정 도구처럼 가는 노란 선으로 (빨강 두께 2는 영상보다 눈에 띄었다)
-ROI_LINE = dict(color="#ffd54f", width=1)  # 원본 칸, 결과 칸 (결과 칸을 지금 보고 있는 칸으로 강조)
+ROI_LINE = dict(color="#ffd54f", width=1)
 
 
 def build_compare_figure(

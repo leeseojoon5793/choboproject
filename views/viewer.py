@@ -104,7 +104,7 @@ with right:
             st.caption("간격 정보가 없는 케이스는 횡단면만 볼 수 있습니다.")
     # 선택을 다시 눌러 해제하면 None이 와서 비교 화면으로 둔다
     layout = st.segmented_control(
-        "화면", list(LAYOUTS), format_func=LAYOUTS.get, default="compare", key=LAYOUT_KEY,
+        "화면 (1×2 / 1×1)", list(LAYOUTS), format_func=LAYOUTS.get, default="compare", key=LAYOUT_KEY,
     ) or "compare"
 axial = plane == "axial"
 

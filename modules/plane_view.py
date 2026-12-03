@@ -7,7 +7,7 @@ from modules.volume import PLANE_LABELS, PLANES, reslice
 
 AXIAL_ONLY = ("axial",)
 # 판독 화면 배치: 원본·결과 나란히(1×2) 또는 한 장 크게(1×1)
-LAYOUTS = {"compare": "1×2 비교", "original": "1×1 원본", "result": "1×1 결과"}
+LAYOUTS = {"compare": "비교", "original": "원본", "result": "결과"}
 SINGLE_PANEL_WIDTH = 1000
 SINGLE_MAX_HEIGHT = 650  # 1×1에서 영상이 화면 높이를 넘지 않게
 
