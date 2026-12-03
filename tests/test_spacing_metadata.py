@@ -18,15 +18,17 @@ def test_validate_spacing_metadata_valid():
     assert sl == 3.0
 
 
-def test_validate_spacing_metadata_defaults():
+def test_validate_spacing_metadata_none():
     px, sl = validate_spacing_metadata(None, None)
-    assert px == [1.0, 1.0]
-    assert sl == 1.5
+    assert px is None
+    assert sl is None
 
 
 @pytest.mark.parametrize(
     "bad_px,bad_sl",
     [
+        ([0.7422, 0.7422], None),
+        (None, 3.0),
         ([0.74], 3.0),
         ([0, 0.74], 3.0),
         ([-1.0, 0.74], 3.0),
@@ -57,17 +59,17 @@ def test_register_case_persists_spacing_fields(tmp_path):
     assert case_doc["slice_spacing_mm"] == 3.0
 
 
-def test_register_case_default_spacing_backward_compatible(tmp_path):
+def test_register_case_none_spacing_backward_compatible(tmp_path):
     case_doc = register_case(
         case_id="C002_LEGACY_TEST",
-        title="기존 방식 케이스 등록 하위 호환 테스트",
+        title="간격 미입력 일반 케이스 테스트",
         created_by="register-user",
         file_name="slice_001.png",
         file_bytes=_sample_png_bytes(),
         data_dir=tmp_path,
     )
-    assert case_doc["pixel_spacing_mm"] == [1.0, 1.0]
-    assert case_doc["slice_spacing_mm"] == 1.5
+    assert case_doc["pixel_spacing_mm"] is None
+    assert case_doc["slice_spacing_mm"] is None
 
 
 def test_validate_spacing_metadata_rounding():
