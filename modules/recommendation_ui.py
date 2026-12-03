@@ -3,6 +3,7 @@ import numpy as np
 import cv2
 import plotly.graph_objects as go
 
+from algorithms.auto_roi import find_flat_roi
 from algorithms.recommend import (
     recommend_settings,
     apply_candidate,
@@ -10,24 +11,93 @@ from algorithms.recommend import (
 )
 
 
-def show_roi_inputs(img):
+def mark_flat_roi_manual():
+    st.session_state["flat_roi_manual_confirmed"] = True
+
+
+def initialize_flat_roi(img, file_id):
+    if st.session_state.get("flat_roi_file_id") == file_id:
+        return
+
     height, width = img.shape
 
     roi_width = min(30, width)
     roi_height = min(30, height)
 
+    try:
+        flat_roi = find_flat_roi(img)
+        auto_failed = False
+        auto_error = None
+
+    except ValueError as e:
+        flat_roi = {
+            "x": (width - roi_width) // 2,
+            "y": (height - roi_height) // 2,
+            "w": roi_width,
+            "h": roi_height
+        }
+        auto_failed = True
+        auto_error = str(e)
+
+    st.session_state["flat_x"] = flat_roi["x"]
+    st.session_state["flat_y"] = flat_roi["y"]
+    st.session_state["flat_w"] = flat_roi["w"]
+    st.session_state["flat_h"] = flat_roi["h"]
+
+    st.session_state["lesion_x"] = min(width // 3, width - 1)
+    st.session_state["lesion_y"] = min(height // 3, height - 1)
+    st.session_state["lesion_w"] = roi_width
+    st.session_state["lesion_h"] = roi_height
+
+    st.session_state["background_x"] = min(
+        (width * 2) // 3, width - 1
+    )
+    st.session_state["background_y"] = min(
+        (height * 2) // 3, height - 1
+    )
+    st.session_state["background_w"] = roi_width
+    st.session_state["background_h"] = roi_height
+
+    st.session_state["flat_roi_file_id"] = file_id
+    st.session_state["flat_roi_auto_failed"] = auto_failed
+    st.session_state["flat_roi_auto_error"] = auto_error
+    st.session_state["flat_roi_manual_confirmed"] = not auto_failed
+
+
+def show_roi_inputs(img):
+    height, width = img.shape
+
+    st.subheader("관심 영역(ROI) 설정")
+
+    st.write(
+        "평평한 영역은 자동으로 탐색됩니다. "
+        "병변 영역과 주변 영역은 직접 입력해 주세요."
+    )
+
+    if st.session_state.get("flat_roi_auto_failed", False):
+        st.warning(
+            "평평한 영역을 자동으로 찾지 못했습니다. "
+            "영상 중앙에 기본 ROI를 표시했습니다. "
+            "평평한 부위를 직접 선택해 주세요."
+        )
+
+        error_message = st.session_state.get("flat_roi_auto_error")
+
+        if error_message:
+            st.caption(f"탐색 실패 사유: {error_message}")
+
     roi_configs = [
-        ("평평한 영역", "flat", 0, 0),
-        ("병변 영역", "lesion", width // 3, height // 3),
-        ("주변 영역", "background", (width * 2) // 3, (height * 2) // 3)
+        ("평평한 영역", "flat"),
+        ("병변 영역", "lesion"),
+        ("주변 영역", "background")
     ]
 
     rois = {}
 
-    with st.expander("ROI 위치 조정"):
+    with st.expander("ROI 위치 조정", expanded=True):
         st.caption("분석할 영역의 위치와 크기를 조정할 수 있습니다.")
 
-        for label, key, default_x, default_y in roi_configs:
+        for label, key in roi_configs:
             st.markdown(f"**{label}**")
 
             col1, col2 = st.columns(2)
@@ -37,16 +107,16 @@ def show_roi_inputs(img):
                     f"{label} X 좌표",
                     min_value=0,
                     max_value=width - 1,
-                    value=min(default_x, width - 1),
-                    key=f"{key}_x"
+                    key=f"{key}_x",
+                    on_change=mark_flat_roi_manual if key == "flat" else None
                 )
 
                 w = st.number_input(
                     f"{label} 폭",
                     min_value=1,
                     max_value=width,
-                    value=roi_width,
-                    key=f"{key}_w"
+                    key=f"{key}_w",
+                    on_change=mark_flat_roi_manual if key == "flat" else None
                 )
 
             with col2:
@@ -54,16 +124,16 @@ def show_roi_inputs(img):
                     f"{label} Y 좌표",
                     min_value=0,
                     max_value=height - 1,
-                    value=min(default_y, height - 1),
-                    key=f"{key}_y"
+                    key=f"{key}_y",
+                    on_change=mark_flat_roi_manual if key == "flat" else None
                 )
 
                 h = st.number_input(
                     f"{label} 높이",
                     min_value=1,
                     max_value=height,
-                    value=roi_height,
-                    key=f"{key}_h"
+                    key=f"{key}_h",
+                    on_change=mark_flat_roi_manual if key == "flat" else None
                 )
 
             if x + w > width or y + h > height:
@@ -189,6 +259,8 @@ def show_recommendation():
         st.error("이미지를 불러올 수 없습니다.")
         return
 
+    initialize_flat_roi(img, uploaded_file.file_id)
+
     left, right = st.columns([5, 4])
 
     with left:
@@ -218,6 +290,19 @@ def show_recommendation():
 
     with right:
         st.subheader("알고리즘 추천")
+
+        if (
+            st.session_state.get("flat_roi_auto_failed", False)
+            and not st.session_state.get(
+                "flat_roi_manual_confirmed", False
+            )
+        ):
+            st.info(
+                "평평한 영역을 자동으로 찾지 못했습니다. "
+                "왼쪽의 평평한 영역 ROI 좌표나 크기를 직접 수정한 후 "
+                "분석을 진행해 주세요."
+            )
+            return
 
         with st.expander("고급 설정"):
             median_ksizes = st.multiselect(
@@ -262,7 +347,9 @@ def show_recommendation():
             )
 
         if not median_ksizes and not gaussian_ksizes:
-            st.error("최소 하나의 Median 또는 Gaussian 필터를 선택해 주세요.")
+            st.error(
+                "최소 하나의 Median 또는 Gaussian 필터를 선택해 주세요."
+            )
             return
 
         try:
@@ -304,7 +391,7 @@ def show_recommendation():
             else:
                 display_name = best["설정"]
 
-            st.success("추천 분석이 완료되었습니다.")
+            st.success("추천 분석이 완료되었습니다!")
 
             st.metric(
                 "추천 알고리즘",
@@ -375,5 +462,5 @@ def show_recommendation():
                 "각각 최대 50점씩 반영합니다."
             )
 
-        except ValueError as e:
+        except (ValueError, StopIteration) as e:
             st.error(f"품질 평가 오류: {e}")
