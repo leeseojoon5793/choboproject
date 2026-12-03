@@ -6,6 +6,10 @@ import numpy as np
 from modules.volume import PLANE_LABELS, PLANES, reslice
 
 AXIAL_ONLY = ("axial",)
+# 판독 화면 배치: 원본·결과 나란히(1×2) 또는 한 장 크게(1×1)
+LAYOUTS = {"compare": "비교", "original": "원본", "result": "결과"}
+SINGLE_PANEL_WIDTH = 1000
+SINGLE_MAX_HEIGHT = 650  # 1×1에서 영상이 화면 높이를 넘지 않게
 
 
 def case_spacing(case: dict) -> dict | None:
@@ -30,12 +34,18 @@ def available_planes(spacing: dict | None, n_slices: int) -> tuple[str, ...]:
 
 
 def start_position(plane: str, size: int) -> int:
-    """슬라이더의 처음 위치(1부터). 시상면 가운데는 척추·심장이라 폐가 보이는 너비 1/3 지점에서 시작한다."""
-    if plane == "coronal":
-        return size // 2 + 1
+    """슬라이더의 처음 위치(1부터). 가운데에서 시작해 처음부터 폐가 보이게 한다.
+
+    시상면 가운데는 척추·심장이라 폐가 보이는 너비 1/3 지점에서 시작한다.
+    """
     if plane == "sagittal":
         return size // 3 + 1
-    return 1
+    return size // 2 + 1
+
+
+def step_position(position: int, delta: int, size: int) -> int:
+    """이전·다음 버튼으로 delta만큼 옮긴 위치. 1~size 밖으로 나가지 않는다."""
+    return min(max(position + delta, 1), size)
 
 
 def position_text(plane: str, position: int, size: int) -> str:
@@ -59,3 +69,17 @@ def fit_roi(roi: dict, width: int, height: int) -> dict:
     x = min(max(int(roi["x"]), 0), width - w)
     y = min(max(int(roi["y"]), 0), height - h)
     return {"x": x, "y": y, "w": w, "h": h}
+
+
+def figure_height(shape: tuple, panel_width: int = 500, max_height: int | None = None) -> int:
+    """그림 높이(px). 영상 한 칸이 panel_width 폭일 때 세로·가로 비율대로 높이를 정해 위아래 검은 띠를 줄인다."""
+    height, width = shape[:2]
+    value = round(panel_width * height / width)
+    return value if max_height is None else min(value, max_height)
+
+
+def layout_height(layout: str, shape: tuple) -> int:
+    """화면 배치별 그림 높이. 1×1은 한 칸이 그림 전체 폭이라 더 크게, 대신 화면 높이를 넘지 않게."""
+    if layout == "compare":
+        return figure_height(shape)
+    return figure_height(shape, SINGLE_PANEL_WIDTH, SINGLE_MAX_HEIGHT)

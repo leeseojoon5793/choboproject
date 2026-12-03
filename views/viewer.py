@@ -17,16 +17,20 @@ from modules.db import get_db_or_none
 from modules.lung_overlay import LUNG_COLORS, lung_areas, lung_contours
 from modules.paths import data_path
 from modules.permissions import can_edit
-from modules.plane_view import available_planes, case_spacing, fit_roi, mask_slice, position_text, start_position
+from modules.plane_view import (
+    LAYOUTS, available_planes, case_spacing, fit_roi, layout_height, mask_slice, position_text, start_position,
+    step_position,
+)
 from modules.process_log import list_process_logs
 from modules.result_image import save_processed_result
 from modules.roi import roi_histogram, roi_stats
 from modules.slice_repository import list_slices
 from modules.ui import format_time, status_text, user_label
-from modules.viewer_figure import build_compare_figure, roi_from_box
+from modules.viewer_figure import PANEL_BORDERS, build_compare_figure, build_single_figure, roi_from_box
 from modules.volume import PLANE_LABELS, plane_size, reslice, stack_slices
 
 FIGURE_KEY = "viewer_figure"
+LAYOUT_KEY = "viewer_layout"
 ROI_KEYS = ("x", "y", "w", "h")
 
 
@@ -50,6 +54,11 @@ def load_case_mask(case_id: str):
     return load_volume_mask(case_id)
 
 
+def move_slice(slider_key: str, delta: int, size: int) -> None:
+    """이전·다음 버튼. 슬라이더를 그린 뒤 같은 key 값을 바꾸면 에러가 나서 콜백에서 바꾼다."""
+    st.session_state[slider_key] = step_position(st.session_state[slider_key], delta, size)
+
+
 uid, role = require_login()
 db = get_db_or_none()
 
@@ -58,7 +67,7 @@ if not cases:
     st.info("볼 수 있는 케이스가 없습니다.")
     st.stop()
 
-left, right = st.columns([3, 1], gap="medium")
+left, right = st.columns([4, 1], gap="medium")
 
 # ---------- 케이스 선택 (오른쪽) ----------
 CASE_KEY = "viewer_case_id"
@@ -93,10 +102,15 @@ with right:
         plane = "axial"
         if len(slices) > 1 and spacing is None:
             st.caption("간격 정보가 없는 케이스는 횡단면만 볼 수 있습니다.")
+    # 선택을 다시 눌러 해제하면 None이 와서 비교 화면으로 둔다
+    layout = st.segmented_control(
+        "화면 (1×2 / 1×1)", list(LAYOUTS), format_func=LAYOUTS.get, default="compare", key=LAYOUT_KEY,
+    ) or "compare"
 axial = plane == "axial"
 
-# ---------- 왼쪽: 영상 → 상태 표시줄 → 슬라이스 슬라이더 순서로 자리 잡기 ----------
+# ---------- 왼쪽: 영상 → 슬라이스 이동 → 상태 표시줄 순서로 자리 잡기 ----------
 image_box = left.container()
+nav_box = left.container()
 status_box = left.container()
 volume = None
 if axial:
@@ -112,7 +126,20 @@ else:
 if n_positions > 1:
     slider_key = f"slice_{case['case_id']}" if axial else f"slice_{case['case_id']}_{plane}"
     slider_label = "슬라이스" if axial else f"{PLANE_LABELS[plane]} 위치"
-    position = left.slider(slider_label, 1, n_positions, start_position(plane, n_positions), key=slider_key)
+    # 값은 session_state로만 관리한다(이전·다음 버튼 콜백이 같은 key를 바꾸기 때문에 value=를 주지 않는다)
+    if slider_key not in st.session_state:
+        st.session_state[slider_key] = start_position(plane, n_positions)
+    shown = st.session_state[slider_key]
+    prev_col, slider_col, next_col = nav_box.columns([1, 12, 1], vertical_alignment="bottom")
+    prev_col.button(
+        "◀", key=f"{slider_key}_prev", help="이전", disabled=shown <= 1,
+        on_click=move_slice, args=(slider_key, -1, n_positions),
+    )
+    next_col.button(
+        "▶", key=f"{slider_key}_next", help="다음", disabled=shown >= n_positions,
+        on_click=move_slice, args=(slider_key, 1, n_positions),
+    )
+    position = slider_col.slider(slider_label, 1, n_positions, key=slider_key)
 else:
     position = 1
 index = position - 1
@@ -223,6 +250,7 @@ for k in ROI_KEYS:
 
 if measurable:
     with right.expander("ROI 직접 입력 (픽셀)"):
+        st.caption("영상 위 드래그: ROI 선택 · 휠: 확대·축소 · 더블클릭: 처음 크기로")
         names = {"x": "가로 시작", "y": "세로 시작", "w": "폭", "h": "높이"}
         for k in ROI_KEYS:
             low, high = limits[k]
@@ -290,27 +318,34 @@ corners = (
         "br": measure_text,
     },
 )
-fig = build_compare_figure(original, processed, roi if roi_ok else None, contours=contours, corners=corners)
+fig_height = layout_height(layout, original.shape)
+if layout == "compare":
+    fig = build_compare_figure(
+        original, processed, roi if roi_ok else None, contours=contours, corners=corners, height=fig_height,
+    )
+else:
+    col = 0 if layout == "original" else 1
+    fig = build_single_figure(
+        (original, processed)[col], roi if roi_ok else None,
+        contour=contours[col] if contours else None, corners=corners[col],
+        border=PANEL_BORDERS[col], height=fig_height,
+    )
 image_box.plotly_chart(
     fig, key=FIGURE_KEY, on_select="rerun", selection_mode="box",
     config={"scrollZoom": True, "displaylogo": False},
 )
 
-# 영상 아래 상태 표시줄: 지금 화면의 수치를 한 줄로
-status = [slice_text, f"{width}×{height}"]
-if window_text:
-    status.append(window_text)
+# 영상 아래 상태 줄: 위치·크기·창 값은 모서리 오버레이에 있으니 ROI 수치와 AI 추론 시간만
+status = []
 if roi_ok:
     status.append(
         f"ROI {roi['w']}×{roi['h']} ({roi['x']}, {roi['y']}) · 평균 {before['mean']:.1f} → {after['mean']:.1f} · "
         f"표준편차 {before['std']:.1f} → {after['std']:.1f}"
     )
-elif not measurable:
-    status.append("이진화 결과는 화질 지표 대상이 아님")
 if ai_seconds:
     status.append(f"AI 추론 {ai_seconds[0]:.2f}s / {ai_seconds[1]:.2f}s")
-status_box.caption("  |  ".join(status))
-status_box.caption("드래그: ROI 선택 · 휠: 확대·축소 · 더블클릭: 처음 크기로")
+if status:
+    status_box.caption("  |  ".join(status))
 
 if roi_ok:
     with left.expander("ROI 밝기 분포"):
@@ -349,7 +384,7 @@ with right:
                 st.success("처리 결과를 저장했습니다.")
 
 # ---------- 이 슬라이스의 처리 이력 (아래) ----------
-st.subheader("처리 이력")
+st.markdown("**처리 이력**")
 logs = list_process_logs(image_id, firestore_client=db) if image_id else []
 if image_id is None:
     st.caption("처리 이력은 횡단면 슬라이스마다 남습니다. 횡단면으로 바꾸면 볼 수 있습니다.")
