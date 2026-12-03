@@ -1,5 +1,6 @@
 import json
 
+import pandas as pd
 import streamlit as st
 
 from modules.case_service import list_visible_cases
@@ -7,7 +8,7 @@ from modules.db import get_db_or_none
 from modules.memo_ui import memo_panel
 from modules.paths import get_data_dir
 from modules.status_ui import status_panel
-from modules.ui import STATUS_LABELS, format_time, status_text, user_label
+from modules.ui import STATUS_COLORS, STATUS_LABELS, format_time, status_text, user_label
 
 
 def get_status_logs(db, case_id):
@@ -118,6 +119,13 @@ def _filters(db, role, cases):
     return keyword, status, assignee
 
 
+_STATUS_TEXT_CSS = {
+    STATUS_LABELS[k]: f"color: {v}; font-weight: 600;"
+    for k, v in STATUS_COLORS.items()
+    if k in STATUS_LABELS
+}
+
+
 def _worklist_table(db, cases):
     rows = [
         {
@@ -129,9 +137,25 @@ def _worklist_table(db, cases):
         }
         for c in cases
     ]
+    df = pd.DataFrame(rows)
+    styled = df.style.map(lambda val: _STATUS_TEXT_CSS.get(val, ""), subset=["상태"])
     # 선택은 행 번호로 기억돼서, 목록 구성이 바뀌면 key를 바꿔 선택을 초기화함 (엉뚱한 케이스가 선택되는 것 방지)
     key = "worklist_" + "|".join(c.get("case_id", "") for c in cases)
-    event = st.dataframe(rows, hide_index=True, on_select="rerun", selection_mode="single-row", key=key)
+    event = st.dataframe(
+        styled,
+        hide_index=True,
+        width="stretch",
+        column_config={
+            "케이스 ID": st.column_config.TextColumn("케이스 ID", width="small"),
+            "제목": st.column_config.TextColumn("제목", width="medium"),
+            "상태": st.column_config.TextColumn("상태", width="small"),
+            "검토 담당": st.column_config.TextColumn("검토 담당", width="small"),
+            "등록일": st.column_config.TextColumn("등록일", width="small"),
+        },
+        on_select="rerun",
+        selection_mode="single-row",
+        key=key,
+    )
     if event.selection.rows:
         return cases[event.selection.rows[0]]
     return None
@@ -191,7 +215,7 @@ def show_case_lists(uid, role):
     keyword, status, assignee = _filters(db, role, cases)
     shown = filter_cases(cases, keyword, status, assignee)
 
-    left, right = st.columns([5, 3], gap="large")
+    left, right = st.columns([2, 1], gap="large")
     with left:
         selected = None
         if shown:
@@ -201,7 +225,7 @@ def show_case_lists(uid, role):
             st.info("조건에 맞는 케이스가 없습니다.")
     with right:
         if selected is None:
-            st.info("왼쪽 목록에서 케이스를 선택하세요.")
+            st.caption("왼쪽 목록에서 케이스를 선택하세요.")
         else:
             with st.container(border=True):
                 _case_detail(db, role, uid, selected)
