@@ -38,6 +38,13 @@ col4.metric("슬라이스 두께", f"{FIXED_SLICE_THICKNESS_MM} mm")
 with st.form("register_case_form"):
     case_id = st.text_input("케이스 ID *", placeholder="예: C002")
     title = st.text_input("케이스 제목 *", placeholder="예: 저선량 흉부 CT 케이스 #2")
+    sp_col1, sp_col2, sp_col3 = st.columns(3)
+    with sp_col1:
+        pixel_row_mm = st.number_input("픽셀 간격 - 행 (mm)", min_value=0.01, value=0.7422, step=0.01, format="%.4f")
+    with sp_col2:
+        pixel_col_mm = st.number_input("픽셀 간격 - 열 (mm)", min_value=0.01, value=0.7422, step=0.01, format="%.4f")
+    with sp_col3:
+        slice_spacing_mm = st.number_input("슬라이스 간격 (mm)", min_value=0.01, value=3.0, step=0.1, format="%.2f")
     uploaded_files = st.file_uploader(
         "저선량 CT 슬라이스 PNG 파일 (여러 장 선택 가능, 파일명 숫자 순으로 정렬) *",
         type=["png"],
@@ -77,6 +84,8 @@ if submitted:
                     model=FIXED_MODEL,
                     body_part=FIXED_BODY_PART,
                     slice_thickness_mm=FIXED_SLICE_THICKNESS_MM,
+                pixel_spacing_mm=[float(pixel_row_mm), float(pixel_col_mm)],
+                slice_spacing_mm=float(slice_spacing_mm),
                     total_slices=total_slices,
                     window_setting=FIXED_WINDOW_SETTING,
                     firestore_client=db,
