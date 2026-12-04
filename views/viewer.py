@@ -26,10 +26,12 @@ from modules.result_image import save_processed_result
 from modules.roi import roi_histogram, roi_stats
 from modules.slice_repository import list_slices
 from modules.ui import format_time, status_text, user_label
+from modules.measure import line_from_lasso, line_length, pixel_mm
 from modules.viewer_figure import PANEL_BORDERS, build_compare_figure, build_single_figure, roi_from_box
 from modules.volume import PLANE_LABELS, plane_size, reslice, stack_slices
 
 FIGURE_KEY = "viewer_figure"
+TOOLS = {"roi": "ROI 선택", "length": "길이 측정"}
 LAYOUT_KEY = "viewer_layout"
 ROI_KEYS = ("x", "y", "w", "h")
 
@@ -106,6 +108,10 @@ with right:
     layout = st.segmented_control(
         "화면 (1×2 / 1×1)", list(LAYOUTS), format_func=LAYOUTS.get, default="compare", key=LAYOUT_KEY,
     ) or "compare"
+    tool = st.segmented_control(
+        "마우스", list(TOOLS), format_func=TOOLS.get, default="roi", key="viewer_tool",
+        help="길이 측정: 영상 위에서 시작점부터 끝점까지 끌면 두 점 사이 길이를 잽니다.",
+    ) or "roi"
 axial = plane == "axial"
 
 # ---------- 왼쪽: 영상 → 슬라이스 이동 → 상태 표시줄 순서로 자리 잡기 ----------
@@ -240,6 +246,23 @@ if boxes and boxes[-1] != st.session_state.get("roi_box_used"):
             st.session_state[f"roi_{k}"] = picked[k]
     st.session_state["roi_box_used"] = boxes[-1]
 
+# ---------- 길이 측정: 측정 모드에서 끈 경로의 시작점과 끝점 사이. 다른 영상으로 넘어가면 지운다 ----------
+measure_at = (case["case_id"], plane, index)
+try:
+    lassos = selection["selection"]["lasso"]
+except (KeyError, TypeError):
+    lassos = []
+if lassos and lassos[-1] != st.session_state.get("lasso_used"):
+    st.session_state["lasso_used"] = lassos[-1]
+    st.session_state["measure"] = (measure_at, line_from_lasso(lassos[-1], original.shape))
+measured = st.session_state.get("measure")
+line = measured[1] if measured and measured[0] == measure_at else None
+length_text = ""
+if line:
+    mm = pixel_mm(plane, spacing, original.shape, len(slices))
+    length_text = f"{line_length(line, mm):.1f} mm" if mm else f"{line_length(line, None):.0f} px"
+    line = {**line, "text": length_text}
+
 # 처음 열 때는 가운데 64픽셀. 케이스·단면이 바뀌어 영상 크기가 달라지면 ROI 전체가 영상 안에 들어오게 당긴다
 roi_size = min(64, width, height)
 defaults = {"x": (width - roi_size) // 2, "y": (height - roi_size) // 2, "w": roi_size, "h": roi_size}
@@ -322,16 +345,18 @@ fig_height = layout_height(layout, original.shape)
 if layout == "compare":
     fig = build_compare_figure(
         original, processed, roi if roi_ok else None, contours=contours, corners=corners, height=fig_height,
+        line=line,
     )
 else:
     col = 0 if layout == "original" else 1
     fig = build_single_figure(
         (original, processed)[col], roi if roi_ok else None,
         contour=contours[col] if contours else None, corners=corners[col],
-        border=PANEL_BORDERS[col], height=fig_height,
+        border=PANEL_BORDERS[col], height=fig_height, line=line,
     )
+fig.update_layout(dragmode="lasso" if tool == "length" else "select")
 image_box.plotly_chart(
-    fig, key=FIGURE_KEY, on_select="rerun", selection_mode="box",
+    fig, key=FIGURE_KEY, on_select="rerun", selection_mode=("box", "lasso"),
     config={"scrollZoom": True, "displaylogo": False},
 )
 
@@ -342,6 +367,8 @@ if roi_ok:
         f"ROI {roi['w']}×{roi['h']} ({roi['x']}, {roi['y']}) · 평균 {before['mean']:.1f} → {after['mean']:.1f} · "
         f"표준편차 {before['std']:.1f} → {after['std']:.1f}"
     )
+if length_text:
+    status.append(f"길이 {length_text}" + ("" if spacing else " (간격 정보 없음)"))
 if ai_seconds:
     status.append(f"AI 추론 {ai_seconds[0]:.2f}s / {ai_seconds[1]:.2f}s")
 if status:
