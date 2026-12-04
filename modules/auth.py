@@ -73,19 +73,20 @@ def _login_screen():
 
 def _user_card():
     role = st.session_state["role"]
-     # 사용자 메뉴를 상단 메뉴 줄 오른쪽 끝에 고정한다. Streamlit에 머리줄에 위젯을 넣는 기능이 없어서
+    # 사용자 메뉴를 상단 메뉴 줄 오른쪽 끝에 고정한다. Streamlit에 머리줄에 위젯을 넣는 기능이 없어서
     # key로 붙는 클래스(st-key-user_menu)만 CSS로 띄운다
     st.html(
         "<style>.st-key-user_menu{position:fixed;top:0.5rem;right:1.5rem;z-index:999991;width:auto;}</style>"
     )
     with st.container(key="user_menu"):
         with st.popover(st.session_state.get("email", st.session_state["uid"]), icon=":material/account_circle:"):
-            st.badge(ROLES[role], color=ROLE_COLORS[role])
-            if st.button("로그아웃", width="stretch"):
-                logout()
-                st.rerun()
-            st.caption(NOTICE)
-
+            # 상자 폭은 안의 내용에 맞춰지므로, 긴 안내문이 한 줄로 늘어나지 않게 폭을 정해 둔다
+            with st.container(width=240):
+                st.badge(ROLES[role], color=ROLE_COLORS[role])
+                if st.button("로그아웃", width="stretch"):
+                    logout()
+                    st.rerun()
+                st.caption(NOTICE)  
 
 def login_box():
     if "uid" in st.session_state:
