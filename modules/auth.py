@@ -73,8 +73,12 @@ def _login_screen():
 
 def _user_card():
     role = st.session_state["role"]
-    # 화면 오른쪽 위 작은 사용자 메뉴. 누르면 역할 표시와 로그아웃이 펼쳐짐
-    with st.container(horizontal=True, horizontal_alignment="right"):
+     # 사용자 메뉴를 상단 메뉴 줄 오른쪽 끝에 고정한다. Streamlit에 머리줄에 위젯을 넣는 기능이 없어서
+    # key로 붙는 클래스(st-key-user_menu)만 CSS로 띄운다
+    st.html(
+        "<style>.st-key-user_menu{position:fixed;top:0.5rem;right:1.5rem;z-index:999991;width:auto;}</style>"
+    )
+    with st.container(key="user_menu"):
         with st.popover(st.session_state.get("email", st.session_state["uid"]), icon=":material/account_circle:"):
             st.badge(ROLES[role], color=ROLE_COLORS[role])
             if st.button("로그아웃", width="stretch"):
