@@ -67,11 +67,9 @@ def initialize_flat_roi(img, file_id):
 def show_roi_inputs(img):
     height, width = img.shape
 
-    st.subheader("관심 영역(ROI) 설정")
-
-    st.write(
-        "평평한 영역은 자동으로 탐색됩니다. "
-        "병변 영역과 주변 영역은 직접 입력해 주세요."
+    st.caption(
+        "관심 영역(ROI) 설정 · 평평한 영역은 자동 탐색되며, "
+        "병변 영역과 주변 영역은 직접 입력할 수 있습니다."
     )
 
     if st.session_state.get("flat_roi_auto_failed", False):
@@ -94,7 +92,10 @@ def show_roi_inputs(img):
 
     rois = {}
 
-    with st.expander("ROI 위치 조정", expanded=True):
+    with st.expander(
+        "ROI 위치 조정",
+        expanded=st.session_state.get("flat_roi_auto_failed", False)
+    ):
         st.caption("분석할 영역의 위치와 크기를 조정할 수 있습니다.")
 
         for label, key in roi_configs:
@@ -156,9 +157,9 @@ def show_roi_inputs(img):
 
 def show_roi_image(img, flat_roi, lesion_roi, background_roi):
     colors = {
-        "flat": "#0068C9",
-        "lesion": "#FF2B2B",
-        "background": "#09AB3B"
+        "flat": "#00BFFF",
+        "lesion": "#FF4444",
+        "background": "#00CC66"
     }
 
     labels = {
@@ -277,12 +278,6 @@ def show_recommendation():
 
         st.caption(
             f"영상 크기: {img.shape[1]} × {img.shape[0]} px"
-        )
-
-        st.markdown(
-            ":blue[■] 평평한 영역　"
-            ":red[■] 병변 영역　"
-            ":green[■] 주변 영역"
         )
 
     with right:
@@ -406,7 +401,7 @@ def show_recommendation():
                 st.write(f"{best['경계 보존율'] * 100:.2f}%")
 
             if best["경계 보존율"] > 1.0:
-                st.info(
+                st.caption(
                     "경계 보존율이 100%를 초과했습니다. "
                     "필터 적용 후 경계 대비가 처리 전보다 "
                     "커졌다는 뜻입니다."
