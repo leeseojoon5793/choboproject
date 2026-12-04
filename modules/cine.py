@@ -1,0 +1,239 @@
+import base64
+import json
+
+import cv2
+import numpy as np
+import streamlit.components.v1 as components
+
+
+def cine_html(images: list[np.ndarray], fps: int = 10) -> str:
+    """2D uint8 이미지 목록으로 독립 실행형 시네 플레이어 HTML을 생성한다."""
+    if not images:
+        raise ValueError("이미지가 한 장 이상 필요합니다.")
+
+    frames = []
+
+    for image in images:
+        if not isinstance(image, np.ndarray) or image.ndim != 2:
+            raise ValueError("각 이미지는 2차원 배열이어야 합니다.")
+
+        if image.dtype != np.uint8:
+            raise ValueError("각 이미지는 uint8 형식이어야 합니다.")
+
+        height, width = image.shape
+
+        if height == 0 or width == 0:
+            raise ValueError("이미지 크기는 0일 수 없습니다.")
+
+        max_dimension = max(height, width)
+
+        if max_dimension > 512:
+            scale = 512 / max_dimension
+            new_width = max(1, round(width * scale))
+            new_height = max(1, round(height * scale))
+
+            image = cv2.resize(
+                image,
+                (new_width, new_height),
+                interpolation=cv2.INTER_AREA,
+            )
+
+        success, encoded = cv2.imencode(
+            ".jpg",
+            image,
+            [cv2.IMWRITE_JPEG_QUALITY, 75],
+        )
+
+        if not success:
+            raise ValueError("이미지 인코딩에 실패했습니다.")
+
+        image_data = base64.b64encode(encoded).decode("ascii")
+        frames.append(f"data:image/jpeg;base64,{image_data}")
+
+    frame_json = json.dumps(frames)
+    initial_fps = fps if fps in (5, 10, 15, 20) else 10
+
+    return f"""
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+
+<style>
+    * {{
+        box-sizing: border-box;
+    }}
+
+    body {{
+        margin: 0;
+        padding: 8px;
+        background: #0F141A;
+        color: #AAB4BE;
+        font-family: sans-serif;
+    }}
+
+    .player {{
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+    }}
+
+    .screen {{
+        width: 100%;
+        height: 420px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: #000;
+        overflow: hidden;
+    }}
+
+    img {{
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+    }}
+
+    .controls {{
+        width: 100%;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 13px;
+    }}
+
+    button, select {{
+        background: #202832;
+        color: #D5DDE5;
+        border: 1px solid #46515D;
+        border-radius: 4px;
+        padding: 5px 10px;
+        cursor: pointer;
+    }}
+
+    input[type="range"] {{
+        flex: 1;
+        min-width: 0;
+    }}
+
+    .counter {{
+        min-width: 65px;
+        text-align: right;
+    }}
+</style>
+</head>
+
+<body>
+<div class="player">
+
+    <div class="screen">
+        <img id="frame" alt="CT slice">
+    </div>
+
+    <div class="controls">
+
+        <button id="toggle">재생</button>
+
+        <input
+            id="position"
+            type="range"
+            min="0"
+            max="{len(frames) - 1}"
+            value="0"
+        >
+
+        <span class="counter" id="counter">
+            1 / {len(frames)}
+        </span>
+
+        <select id="speed" aria-label="재생 속도">
+            <option value="5" {"selected" if initial_fps == 5 else ""}>5 fps</option>
+            <option value="10" {"selected" if initial_fps == 10 else ""}>10 fps</option>
+            <option value="15" {"selected" if initial_fps == 15 else ""}>15 fps</option>
+            <option value="20" {"selected" if initial_fps == 20 else ""}>20 fps</option>
+        </select>
+
+    </div>
+</div>
+
+<script>
+const frames = {frame_json};
+
+const frame = document.getElementById("frame");
+frame.src = frames[0];
+
+const position = document.getElementById("position");
+const counter = document.getElementById("counter");
+const toggle = document.getElementById("toggle");
+const speed = document.getElementById("speed");
+
+let current = 0;
+let timer = null;
+
+function showFrame(index) {{
+    current = index;
+    frame.src = frames[current];
+    position.value = current;
+    counter.textContent = `${{current + 1}} / ${{frames.length}}`;
+}}
+
+function pause() {{
+    if (timer !== null) {{
+        clearInterval(timer);
+        timer = null;
+    }}
+
+    toggle.textContent = "재생";
+}}
+
+function play() {{
+    pause();
+
+    toggle.textContent = "일시정지";
+
+    timer = setInterval(() => {{
+        showFrame((current + 1) % frames.length);
+    }}, 1000 / Number(speed.value));
+}}
+
+toggle.addEventListener("click", () => {{
+    if (timer === null) {{
+        play();
+    }} else {{
+        pause();
+    }}
+}});
+
+position.addEventListener("input", () => {{
+    showFrame(Number(position.value));
+}});
+
+speed.addEventListener("change", () => {{
+    if (timer !== null) {{
+        play();
+    }}
+}});
+
+document.addEventListener("keydown", (event) => {{
+    if (event.key.toLowerCase() === "n") {{
+        pause();
+        showFrame((current + 1) % frames.length);
+    }}
+
+    if (event.key.toLowerCase() === "p") {{
+        pause();
+        showFrame((current - 1 + frames.length) % frames.length);
+    }}
+}});
+</script>
+
+</body>
+</html>
+"""
+
+
+def show_cine(images: list[np.ndarray], fps: int = 10) -> None:
+    """시네 플레이어를 Streamlit 화면에 표시한다."""
+    html = cine_html(images, fps=fps)
+    components.html(html, height=500, scrolling=False)
