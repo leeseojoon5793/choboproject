@@ -62,3 +62,54 @@ def test_figure_can_draw_contours_on_one_side_only():
     contours = lung_contours(make_mask())
     fig = build_compare_figure(img, img, contours=(None, contours))
     assert len([t for t in fig.data if t.type == "scatter"]) == 2
+
+
+def test_lung_areas_cm2():
+    from modules.lung_overlay import lung_areas_cm2
+
+    result = lung_areas_cm2(make_mask(), [0.5, 0.5])
+
+    assert result["right"] == pytest.approx(0.1)
+    assert result["left"] == pytest.approx(0.15)
+
+
+def test_lung_volumes_l():
+    from modules.lung_overlay import lung_volumes_l
+
+    mask = np.zeros((10, 20, 20), np.uint8)
+    mask[:2, 2:10, 3:8] = 1
+    mask[:3, 5:15, 12:18] = 2
+
+    result = lung_volumes_l(
+        mask,
+        {"pixel": [0.5, 0.5], "slice": 2.0},
+    )
+
+    assert result["right"] == pytest.approx(0.00004)
+    assert result["left"] == pytest.approx(0.00009)
+
+
+def test_lung_volumes_rejects_2d_mask():
+    from modules.lung_overlay import lung_volumes_l
+
+    with pytest.raises(ValueError):
+        lung_volumes_l(
+            make_mask(),
+            {"pixel": [0.5, 0.5], "slice": 2.0},
+        )
+
+
+def test_lung_areas_cm2_rejects_invalid_spacing():
+    from modules.lung_overlay import lung_areas_cm2
+
+    with pytest.raises(ValueError):
+        lung_areas_cm2(make_mask(), [0, 0.5])
+
+
+def test_lung_volumes_rejects_invalid_spacing():
+    from modules.lung_overlay import lung_volumes_l
+
+    mask = np.zeros((2, 10, 10), np.uint8)
+
+    with pytest.raises(ValueError):
+        lung_volumes_l(mask, {"pixel": [0.5, 0.5], "slice": 0})

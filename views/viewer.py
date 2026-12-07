@@ -15,7 +15,13 @@ from modules.auth import require_login
 from modules.case_service import list_visible_cases
 from modules.case_selection import pick_case_id
 from modules.db import get_db_or_none
-from modules.lung_overlay import LUNG_COLORS, lung_areas, lung_contours
+from modules.lung_overlay import (
+    LUNG_COLORS,
+    lung_areas,
+    lung_areas_cm2,
+    lung_contours,
+    lung_volumes_l,
+)
 from modules.paths import data_path
 from modules.permissions import can_edit
 from modules.plane_view import (
@@ -255,20 +261,42 @@ show_ai = show_ai and ai_possible
 contours = None
 areas = None
 ai_seconds = None
+
 if show_ai and not axial:
     # 3차원 마스크는 원본 시리즈로 계산한 것이라 원본 칸에만 그린다
     contours = (lung_contours(mask_cut), None)
-    areas = (lung_areas(mask_cut), None)
+
+    if spacing is not None and mask3d is not None:
+        areas = (lung_volumes_l(mask3d, spacing), None)
+    else:
+        areas = (lung_areas(mask_cut), None)
+
 elif show_ai:
     try:
         with st.spinner("AI가 폐 영역을 찾는 중입니다..."):
             mask_before, sec_before = run_lung_seg(original)
             mask_after, sec_after = run_lung_seg(processed)
+
     except Exception:
         status_box.warning("AI 분할을 실행하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+
     else:
-        contours = (lung_contours(mask_before), lung_contours(mask_after))
-        areas = (lung_areas(mask_before), lung_areas(mask_after))
+        contours = (
+            lung_contours(mask_before),
+            lung_contours(mask_after),
+        )
+
+        if spacing is not None:
+            areas = (
+                lung_areas_cm2(mask_before, spacing["pixel"]),
+                lung_areas_cm2(mask_after, spacing["pixel"]),
+            )
+        else:
+            areas = (
+                lung_areas(mask_before),
+                lung_areas(mask_after),
+            )
+
         ai_seconds = (sec_before, sec_after)
 
 # ---------- ROI: 영상 위 드래그 → 숫자 입력칸에 반영 ----------
@@ -381,12 +409,19 @@ def describe(specs, values):
 param_text = describe(ALGORITHMS[key]["params"], params)
 
 
-def ai_legend(area, title="AI 폐 분할"):
+def ai_legend(area, title="AI 폐 분할", unit="px"):
     """AI 결과 칸 왼쪽 아래 글자. 색 네모로 어느 폐인지 보여준다."""
+    if unit == "px":
+        right_value = f"{area['right']:,}"
+        left_value = f"{area['left']:,}"
+    else:
+        right_value = f"{area['right']:.2f}"
+        left_value = f"{area['left']:.2f}"
+
     return (
         f"{title}<br>"
-        f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {area['right']:,} px<br>"
-        f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {area['left']:,} px"
+        f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {right_value} {unit}<br>"
+        f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {left_value} {unit}"
     )
 
 
@@ -395,27 +430,31 @@ window = case.get("window_setting") or {}
 window_text = f"W {window['width']} / C {window['center']}" if {"width", "center"} <= window.keys() else ""
 slice_text = position_text(plane, position, n_positions)
 ai_title = "AI 폐 분할" if axial else "3D AI 폐 분할"
+ai_unit = ("cm²" if spacing is not None else "px") if axial else ("L" if spacing is not None else "px")
+
 if roi_ok:
     measure_text = f"ROI 표준편차 {before['std']:.1f} → {after['std']:.1f}"
 elif threshold is not None:
     measure_text = f"Otsu 임계값 {threshold:.0f}"
 else:
     measure_text = ""
+
 corners = (
     {
         "tl": f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
               f"{case.get('body_part', '-')} · {case.get('slice_thickness_mm', '-')} mm",
         "tr": f"{slice_text}<br>원본",
-        "bl": ai_legend(areas[0], ai_title) if areas else f"{width}×{height}",
+        "bl": ai_legend(areas[0], ai_title, ai_unit) if areas else f"{width}×{height}",
         "br": window_text,
     },
     {
         "tl": f"{html.escape(short_name)}<br>{html.escape(param_text)}",
         "tr": f"{slice_text}<br>처리 결과",
-        "bl": ai_legend(areas[1], ai_title) if areas and areas[1] else "",
+        "bl": ai_legend(areas[1], ai_title, ai_unit) if areas and areas[1] else "",
         "br": measure_text,
     },
 )
+
 fig_height = layout_height(layout, original.shape)
 if layout == "compare":
     fig = build_compare_figure(
