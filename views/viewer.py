@@ -26,8 +26,8 @@ from modules.lung_overlay import (
 from modules.paths import data_path
 from modules.permissions import can_edit
 from modules.plane_view import (
-    LAYOUTS, available_planes, case_spacing, fit_roi, layout_height, mask_slice, position_text, start_position,
-    step_position,
+    LAYOUTS, available_planes, case_spacing, compact_corners, fit_roi, layout_height, mask_slice, position_text,
+    start_position, step_position,
 )
 from modules.process_log import list_process_logs
 from modules.result_image import save_processed_result
@@ -458,12 +458,24 @@ def ai_legend(area, title="AI 폐 분할", unit="px"):
     )
 
 
+def ai_status_text(area, title, unit):
+    """모서리 대신 상태 줄에 쓰는 AI 결과. 상태 줄에는 색 네모를 못 그려서 색 이름을 쓴다."""
+    if unit == "px":
+        right_value, left_value = f"{area['right']:,}", f"{area['left']:,}"
+    else:
+        right_value, left_value = f"{area['right']:.2f}", f"{area['left']:.2f}"
+    return f"{title}: 오른쪽(하늘색) {right_value} {unit} · 왼쪽(주황색) {left_value} {unit}"
+
+
 # PACS처럼 영상 위 네 모서리에 검사·처리 정보를 깐다. 환자 정보는 쓰지 않고 케이스 ID만 쓴다
 window = case.get("window_setting") or {}
 window_text = f"W {window['width']} / C {window['center']}" if {"width", "center"} <= window.keys() else ""
 slice_text = position_text(plane, position, n_positions)
 ai_title = "AI 폐 분할" if axial else "3D AI 폐 분할 (전체 부피)"
 ai_unit = ("cm²" if spacing is not None else "px") if axial else ("L" if spacing is not None else "px")
+# 관상·시상면 1×2는 칸이 낮아 모서리 글자가 폐를 덮는다. 케이스 ID만 남기고 AI 결과는 상태 줄로 옮긴다
+compact = compact_corners(plane, layout)
+ai_3d_shown = bool(areas) and not axial
 
 if roi_ok:
     measure_text = f"ROI 표준편차 {before['std']:.1f} → {after['std']:.1f}"
@@ -474,16 +486,21 @@ else:
 
 corners = (
     {
-        "tl": f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
-              f"{case.get('body_part', '-')} · {case.get('slice_thickness_mm', '-')} mm",
+        "tl": html.escape(case["case_id"]) if compact else (
+            f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
+            f"{case.get('body_part', '-')} · {case.get('slice_thickness_mm', '-')} mm"
+        ),
         "tr": f"{slice_text}<br>원본",
-        "bl": ai_legend(areas[0], ai_title, ai_unit) if areas else f"{width}×{height}",
+        "bl": ai_legend(areas[0], ai_title, ai_unit) if areas and not compact else f"{width}×{height}",
         "br": window_text,
     },
     {
         "tl": f"{html.escape(short_name)}<br>{html.escape(param_text)}",
         "tr": f"{slice_text}<br>처리 결과",
-        "bl": ai_legend(areas[1], ai_title, ai_unit) if areas and areas[1] else "",
+        # 3D 마스크는 원본 시리즈로 계산해서 결과 칸에는 윤곽선이 없다. 빠진 이유를 칸 안에 적는다
+        "bl": "3D AI 결과는 원본 칸에만 표시" if ai_3d_shown else (
+            ai_legend(areas[1], ai_title, ai_unit) if areas and areas[1] else ""
+        ),
         "br": measure_text,
     },
 )
@@ -548,6 +565,8 @@ if roi_ok:
     )
 if length_text:
     status.append(f"길이 {length_text}" + ("" if spacing else " (간격 정보 없음)"))
+if compact and areas:
+    status.append(ai_status_text(areas[0], ai_title, ai_unit))
 if ai_seconds:
     status.append(f"AI 추론 {ai_seconds[0]:.2f}s / {ai_seconds[1]:.2f}s")
 if status:
