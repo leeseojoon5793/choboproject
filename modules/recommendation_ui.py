@@ -1,17 +1,16 @@
 import streamlit as st
+from PIL import Image
 import numpy as np
 import cv2
 import plotly.graph_objects as go
 
 from algorithms.auto_roi import find_flat_roi
-from PIL import Image
 
 from algorithms.recommend import (
     recommend_settings,
     apply_candidate,
     generate_candidates
 )
-from modules.auth import require_login
 from modules.case_service import list_visible_cases
 from modules.db import get_db_or_none
 from modules.paths import data_path
@@ -238,14 +237,12 @@ def show_roi_image(img, flat_roi, lesion_roi, background_roi):
 
 
 def _load_registered_case_image():
-    uid = st.session_state.get("uid")
-    role = st.session_state.get("role")
-    if not uid or not role:
-        uid, role = require_login()
+    uid = st.session_state.get("uid", "")
+    role = st.session_state.get("role", "")
     db = get_db_or_none()
     cases = list_visible_cases(db, role, uid)
     if not cases:
-        st.info("볼 수 있는 케이스가 없습니다.")
+        st.caption("볼 수 있는 케이스가 없습니다.")
         return None, None
 
     cases_by_id = {c["case_id"]: c for c in cases}
