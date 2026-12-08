@@ -85,7 +85,7 @@ def lung_volumes_l(mask: np.ndarray, spacing: dict) -> dict:
 
 
 def lung_contours(mask: np.ndarray) -> dict:
-    """라벨(1, 2)별 윤곽선 목록."""
+    """라벨(1, 2)별 윤곽선 목록. 영상에서는 오른쪽 폐가 왼쪽에 보인다."""
     _check_mask(mask)
     contours = {}
     for label in LUNG_LABELS:

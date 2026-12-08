@@ -462,7 +462,7 @@ def ai_legend(area, title="AI 폐 분할", unit="px"):
 window = case.get("window_setting") or {}
 window_text = f"W {window['width']} / C {window['center']}" if {"width", "center"} <= window.keys() else ""
 slice_text = position_text(plane, position, n_positions)
-ai_title = "AI 폐 분할" if axial else "3D AI 폐 분할"
+ai_title = "AI 폐 분할" if axial else "3D AI 폐 분할 (전체 부피)"
 ai_unit = ("cm²" if spacing is not None else "px") if axial else ("L" if spacing is not None else "px")
 
 if roi_ok:
