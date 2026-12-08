@@ -35,10 +35,14 @@ def initialize_roi_state(
     plane: str,
     roi_keys=("x", "y", "w", "h"),
 ) -> bool:
-    """케이스나 단면이 바뀌면 ROI를 해제한다. 변경 여부를 반환한다."""
+    """케이스나 단면이 바뀌거나 ROI 좌표가 사라지면 ROI를 해제한다."""
     context = (case_id, plane)
 
     if state.get(ROI_CONTEXT_KEY) == context:
+        if is_roi_set(state, case_id, plane) and any(
+            f"roi_{key}" not in state for key in roi_keys
+        ):
+            clear_roi(state, case_id, plane, roi_keys)
         return False
 
     state[ROI_CONTEXT_KEY] = context
