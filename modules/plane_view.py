@@ -78,6 +78,11 @@ def figure_height(shape: tuple, panel_width: int = 500, max_height: int | None =
     return value if max_height is None else min(value, max_height)
 
 
+def compact_corners(plane: str, layout: str) -> bool:
+    """관상·시상면 1×2는 칸 높이가 낮아 모서리 글자가 폐를 덮으므로 글자를 줄인다."""
+    return plane != "axial" and layout == "compare"
+
+
 def layout_height(layout: str, shape: tuple) -> int:
     """화면 배치별 그림 높이. 1×1은 한 칸이 그림 전체 폭이라 더 크게, 대신 화면 높이를 넘지 않게."""
     if layout == "compare":
