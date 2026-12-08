@@ -15,7 +15,6 @@ from modules.auth import require_login
 from modules.case_service import list_visible_cases
 from modules.cine import show_cine
 from modules.case_selection import pick_case_id
-from modules.cine import show_cine
 from modules.db import get_db_or_none
 from modules.lung_overlay import (
     LUNG_COLORS,
@@ -69,38 +68,6 @@ def load_volume(file_paths: tuple[str, ...]) -> np.ndarray:
 def load_cine_frames(
     file_paths: tuple[str, ...],
     plane: str,
-    pixel_spacing: tuple[float, float] = (),
-    slice_spacing: float = 0.0,
-) -> list[np.ndarray]:
-    """시네 재생용 원본 프레임을 생성하고 캐시한다."""
-    if plane == "axial":
-        return [
-            np.array(Image.open(data_path(path)).convert("L"), dtype=np.uint8)
-            for path in file_paths
-        ]
-
-    volume = load_volume(file_paths)
-    spacing_info = {
-        "pixel": list(pixel_spacing),
-        "slice": slice_spacing,
-    }
-
-    total = plane_size(volume, plane)
-    indices = list(range(0, total, 4))
-
-    if indices[-1] != total - 1:
-        indices.append(total - 1)
-
-    return [
-        np.asarray(reslice(volume, plane, i, spacing_info), dtype=np.uint8)
-        for i in indices
-    ]
-
-
-@st.cache_data(show_spinner=False, max_entries=4)
-def load_cine_frames(
-    file_paths: tuple[str, ...],
-    plane: str,
     pixel_spacing: tuple[float, ...] = (),
     slice_spacing: float = 0.0,
 ) -> list[np.ndarray]:
@@ -123,9 +90,9 @@ def load_cine_frames(
         indices.append(total - 1)
 
     return [
-    np.asarray(reslice(volume, plane, i, spacing_info), dtype=np.uint8)
-    for i in indices
-]
+        np.asarray(reslice(volume, plane, i, spacing_info), dtype=np.uint8)
+        for i in indices
+    ]
 
 
 @st.cache_data(show_spinner=False, max_entries=4, ttl=600)
@@ -219,9 +186,6 @@ with right:
 axial = plane == "axial"
 
 # ---------- 왼쪽: 영상 → 슬라이스 이동 → 시네 → 상태 표시줄 순서로 자리 잡기 ----------
-image_box = left.container()
-nav_box = left.container()
-cine_box = left.container()
 image_box = left.container()
 nav_box = left.container()
 cine_box = left.container()
@@ -601,12 +565,14 @@ if roi_ok:
 # ---------- 결과 저장 (오른쪽) ----------
 with right:
     if not can_edit(role, uid, case):
-        st.caption("이 케이스는 보기만 할 수 없습니다.")
+        st.caption("이 케이스는 보기만 할 수 있습니다.")
     elif not axial:
         # 관상·시상면은 같은 케이스·필터로 언제든 다시 만들 수 있어서, 이력은 횡단면(image_id)에만 남긴다
         st.button("이 결과 저장", disabled=True)
         st.caption("관상·시상면 결과 저장은 지원하지 않습니다. 횡단면에서 저장해 주세요.")
     else:
+        if measurable and not roi_selected:
+            st.caption("ROI를 먼저 지정해 주세요 (드래그, 숫자 입력, 자동 ROI)")
         if st.button("이 결과 저장", disabled=measurable and not roi_ok):
             if measurable:
                 metrics = {
