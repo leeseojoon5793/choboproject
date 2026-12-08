@@ -233,7 +233,11 @@ document.addEventListener("keydown", (event) => {{
 """
 
 
-def show_cine(images: list[np.ndarray], fps: int = 10) -> None:
+def show_cine(
+    images: list[np.ndarray],
+    fps: int = 10,
+    height: int = 500,
+) -> None:
     """시네 플레이어를 Streamlit 화면에 표시한다."""
     html = cine_html(images, fps=fps)
-    components.html(html, height=500, scrolling=False)
+    components.html(html, height=height, scrolling=False)
