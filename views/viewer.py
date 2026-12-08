@@ -13,9 +13,16 @@ from algorithms.otsu import otsu_value
 from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
 from modules.auth import require_login
 from modules.case_service import list_visible_cases
+from modules.cine import show_cine
 from modules.case_selection import pick_case_id
 from modules.db import get_db_or_none
-from modules.lung_overlay import LUNG_COLORS, lung_areas, lung_contours
+from modules.lung_overlay import (
+    LUNG_COLORS,
+    lung_areas,
+    lung_areas_cm2,
+    lung_contours,
+    lung_volumes_l,
+)
 from modules.paths import data_path
 from modules.permissions import can_edit
 from modules.plane_view import (
@@ -55,6 +62,37 @@ def run_lung_seg(img: np.ndarray) -> tuple[np.ndarray, float]:
 def load_volume(file_paths: tuple[str, ...]) -> np.ndarray:
     """관상·시상면용: 횡단면 PNG를 번호 순서대로 3차원으로 쌓는다."""
     return stack_slices([np.array(Image.open(data_path(p)).convert("L")) for p in file_paths])
+
+
+@st.cache_data(show_spinner=False, max_entries=4)
+def load_cine_frames(
+    file_paths: tuple[str, ...],
+    plane: str,
+    pixel_spacing: tuple[float, ...] = (),
+    slice_spacing: float = 0.0,
+) -> list[np.ndarray]:
+    """시네 재생용 원본 프레임을 생성하고 캐시한다."""
+    if plane == "axial":
+        return [
+            np.array(Image.open(data_path(path)).convert("L"), dtype=np.uint8)
+            for path in file_paths
+        ]
+
+    volume = load_volume(file_paths)
+    spacing_info = {
+        "pixel": list(pixel_spacing),
+        "slice": slice_spacing,
+    }
+
+    total = plane_size(volume, plane)
+    indices = list(range(0, total, 4))
+    if indices and indices[-1] != total - 1:
+        indices.append(total - 1)
+
+    return [
+        np.asarray(reslice(volume, plane, i, spacing_info), dtype=np.uint8)
+        for i in indices
+    ]
 
 
 @st.cache_data(show_spinner=False, max_entries=4, ttl=600)
@@ -147,9 +185,10 @@ with right:
     ) or "roi"
 axial = plane == "axial"
 
-# ---------- 왼쪽: 영상 → 슬라이스 이동 → 상태 표시줄 순서로 자리 잡기 ----------
+# ---------- 왼쪽: 영상 → 슬라이스 이동 → 시네 → 상태 표시줄 순서로 자리 잡기 ----------
 image_box = left.container()
 nav_box = left.container()
+cine_box = left.container()
 status_box = left.container()
 volume = None
 if axial:
@@ -165,7 +204,7 @@ else:
 if n_positions > 1:
     slider_key = f"slice_{case['case_id']}" if axial else f"slice_{case['case_id']}_{plane}"
     slider_label = "슬라이스" if axial else f"{PLANE_LABELS[plane]} 위치"
-    # 값은 session_state로만 관리한다(이전·다음 버튼 콜백이 같은 key를 바꾸기 때문에 value=를 주지 않는다)
+    # 값은 session_state로만 관리한다(이전·다음 버튼 콜백이 같은 key 값을 바꾸기 때문에 value=를 주지 않는다)
     if slider_key not in st.session_state:
         st.session_state[slider_key] = start_position(plane, n_positions)
     shown = st.session_state[slider_key]
@@ -255,20 +294,42 @@ show_ai = show_ai and ai_possible
 contours = None
 areas = None
 ai_seconds = None
+
 if show_ai and not axial:
     # 3차원 마스크는 원본 시리즈로 계산한 것이라 원본 칸에만 그린다
     contours = (lung_contours(mask_cut), None)
-    areas = (lung_areas(mask_cut), None)
+
+    if spacing is not None and mask3d is not None:
+        areas = (lung_volumes_l(mask3d, spacing), None)
+    else:
+        areas = (lung_areas(mask_cut), None)
+
 elif show_ai:
     try:
         with st.spinner("AI가 폐 영역을 찾는 중입니다..."):
             mask_before, sec_before = run_lung_seg(original)
             mask_after, sec_after = run_lung_seg(processed)
+
     except Exception:
         status_box.warning("AI 분할을 실행하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+
     else:
-        contours = (lung_contours(mask_before), lung_contours(mask_after))
-        areas = (lung_areas(mask_before), lung_areas(mask_after))
+        contours = (
+            lung_contours(mask_before),
+            lung_contours(mask_after),
+        )
+
+        if spacing is not None:
+            areas = (
+                lung_areas_cm2(mask_before, spacing["pixel"]),
+                lung_areas_cm2(mask_after, spacing["pixel"]),
+            )
+        else:
+            areas = (
+                lung_areas(mask_before),
+                lung_areas(mask_after),
+            )
+
         ai_seconds = (sec_before, sec_after)
 
 # ---------- ROI: 영상 위 드래그 → 숫자 입력칸에 반영 ----------
@@ -381,12 +442,19 @@ def describe(specs, values):
 param_text = describe(ALGORITHMS[key]["params"], params)
 
 
-def ai_legend(area, title="AI 폐 분할"):
+def ai_legend(area, title="AI 폐 분할", unit="px"):
     """AI 결과 칸 왼쪽 아래 글자. 색 네모로 어느 폐인지 보여준다."""
+    if unit == "px":
+        right_value = f"{area['right']:,}"
+        left_value = f"{area['left']:,}"
+    else:
+        right_value = f"{area['right']:.2f}"
+        left_value = f"{area['left']:.2f}"
+
     return (
         f"{title}<br>"
-        f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {area['right']:,} px<br>"
-        f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {area['left']:,} px"
+        f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {right_value} {unit}<br>"
+        f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {left_value} {unit}"
     )
 
 
@@ -394,29 +462,65 @@ def ai_legend(area, title="AI 폐 분할"):
 window = case.get("window_setting") or {}
 window_text = f"W {window['width']} / C {window['center']}" if {"width", "center"} <= window.keys() else ""
 slice_text = position_text(plane, position, n_positions)
-ai_title = "AI 폐 분할" if axial else "3D AI 폐 분할"
+ai_title = "AI 폐 분할" if axial else "3D AI 폐 분할 (전체 부피)"
+ai_unit = ("cm²" if spacing is not None else "px") if axial else ("L" if spacing is not None else "px")
+
 if roi_ok:
     measure_text = f"ROI 표준편차 {before['std']:.1f} → {after['std']:.1f}"
 elif threshold is not None:
     measure_text = f"Otsu 임계값 {threshold:.0f}"
 else:
     measure_text = ""
+
 corners = (
     {
         "tl": f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
               f"{case.get('body_part', '-')} · {case.get('slice_thickness_mm', '-')} mm",
         "tr": f"{slice_text}<br>원본",
-        "bl": ai_legend(areas[0], ai_title) if areas else f"{width}×{height}",
+        "bl": ai_legend(areas[0], ai_title, ai_unit) if areas else f"{width}×{height}",
         "br": window_text,
     },
     {
         "tl": f"{html.escape(short_name)}<br>{html.escape(param_text)}",
         "tr": f"{slice_text}<br>처리 결과",
-        "bl": ai_legend(areas[1], ai_title) if areas and areas[1] else "",
+        "bl": ai_legend(areas[1], ai_title, ai_unit) if areas and areas[1] else "",
         "br": measure_text,
     },
 )
+
 fig_height = layout_height(layout, original.shape)
+
+# ---------- 시네 재생 ----------
+with cine_box:
+    cine_enabled = st.checkbox(
+        "시네 재생",
+        key=f"cine_enabled_{case_id}_{plane}",
+    )
+
+    # 토글을 켠 경우에만 프레임을 생성한다.
+    if cine_enabled:
+        file_paths = tuple(s["file_path"] for s in slices)
+        pixel_spacing = tuple(spacing["pixel"]) if spacing else ()
+        slice_spacing = spacing["slice"] if spacing else 0.0
+
+        try:
+            with st.spinner("시네 프레임을 준비하는 중입니다..."):
+                frames = load_cine_frames(
+                    file_paths,
+                    plane,
+                    pixel_spacing,
+                    slice_spacing,
+                )
+
+            show_cine(
+                frames,
+                fps=10,
+                height=max(500, fig_height + 80),
+            )
+
+        except (OSError, ValueError) as e:
+            st.warning(f"시네 플레이어를 불러올 수 없습니다: {e}")
+
 if layout == "compare":
     fig = build_compare_figure(
         original, processed, roi if roi_ok else None, contours=contours, corners=corners, height=fig_height,
