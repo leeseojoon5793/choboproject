@@ -222,7 +222,7 @@ def show_case_lists(uid, role):
             selected = _worklist_table(db, shown)
             st.caption(f"{len(shown)}건 / 전체 {len(cases)}건")
         else:
-            st.info("조건에 맞는 케이스가 없습니다.")
+            st.caption("조건에 맞는 케이스가 없습니다.")
     with right:
         if selected is None:
             st.caption("왼쪽 목록에서 케이스를 선택하세요.")
