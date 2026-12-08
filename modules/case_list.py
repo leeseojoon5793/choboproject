@@ -8,7 +8,7 @@ from modules.db import get_db_or_none
 from modules.memo_ui import memo_panel
 from modules.paths import get_data_dir
 from modules.status_ui import status_panel
-from modules.ui import STATUS_COLORS, STATUS_LABELS, format_time, status_text, user_label
+from modules.ui import STATUS_LABELS, format_time, status_text, user_label
 
 
 def get_status_logs(db, case_id):
@@ -119,9 +119,17 @@ def _filters(db, role, cases):
     return keyword, status, assignee
 
 
+_TABLE_STATUS_COLORS = {
+    "received": "#9aa4b1",
+    "assigned": "#6ea8ff",
+    "in_review": "#f0a04b",
+    "recheck": "#ff6b6b",
+    "done": "#4cc38a",
+}
+
 _STATUS_TEXT_CSS = {
     STATUS_LABELS[k]: f"color: {v}; font-weight: 600;"
-    for k, v in STATUS_COLORS.items()
+    for k, v in _TABLE_STATUS_COLORS.items()
     if k in STATUS_LABELS
 }
 
