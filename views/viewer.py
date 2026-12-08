@@ -204,7 +204,7 @@ else:
 if n_positions > 1:
     slider_key = f"slice_{case['case_id']}" if axial else f"slice_{case['case_id']}_{plane}"
     slider_label = "슬라이스" if axial else f"{PLANE_LABELS[plane]} 위치"
-    # 값은 session_state로만 관리한다(이전·다음 버튼 콜백이 같은 key를 바꾸기 때문에 value=를 주지 않는다)
+    # 값은 session_state로만 관리한다(이전·다음 버튼 콜백이 같은 key 값을 바꾸기 때문에 value=를 주지 않는다)
     if slider_key not in st.session_state:
         st.session_state[slider_key] = start_position(plane, n_positions)
     shown = st.session_state[slider_key]
@@ -450,14 +450,6 @@ def ai_legend(area, title="AI 폐 분할", unit="px"):
     else:
         right_value = f"{area['right']:.2f}"
         left_value = f"{area['left']:.2f}"
-
-    return (
-        f"{title}<br>"
-        f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {right_value} {unit}<br>"
-        f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {left_value} {unit}"
-    )
-def ai_legend(area, title="AI 폐 분할"):
-    """AI 결과 칸 왼쪽 아래 글자. 색 네모로 어느 폐인지 보여준다."""
 
     return (
         f"{title}<br>"
