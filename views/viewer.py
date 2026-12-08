@@ -456,6 +456,14 @@ def ai_legend(area, title="AI 폐 분할", unit="px"):
         f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {right_value} {unit}<br>"
         f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {left_value} {unit}"
     )
+def ai_legend(area, title="AI 폐 분할"):
+    """AI 결과 칸 왼쪽 아래 글자. 색 네모로 어느 폐인지 보여준다."""
+
+    return (
+        f"{title}<br>"
+        f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {right_value} {unit}<br>"
+        f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {left_value} {unit}"
+    )
 
 
 # PACS처럼 영상 위 네 모서리에 검사·처리 정보를 깐다. 환자 정보는 쓰지 않고 케이스 ID만 쓴다
