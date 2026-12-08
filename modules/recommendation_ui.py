@@ -1,5 +1,6 @@
 import streamlit as st
 import numpy as np
+from PIL import Image
 import cv2
 import plotly.graph_objects as go
 
@@ -285,10 +286,9 @@ def _load_registered_case_image():
         return None, None
 
     try:
-        img = cv2.imread(str(data_path(file_path)), cv2.IMREAD_GRAYSCALE)
-    except ValueError:
-        img = None
-    if img is None:
+        with Image.open(data_path(file_path)) as pil_img:
+            img = np.array(pil_img.convert("L"))
+    except (OSError, ValueError):
         st.error("이미지를 불러올 수 없습니다.")
         return None, None
 
