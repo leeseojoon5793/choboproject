@@ -1,14 +1,21 @@
 import streamlit as st
 import numpy as np
+from PIL import Image
 import cv2
 import plotly.graph_objects as go
 
 from algorithms.auto_roi import find_flat_roi
+
 from algorithms.recommend import (
     recommend_settings,
     apply_candidate,
     generate_candidates
 )
+from modules.case_service import list_visible_cases
+from modules.db import get_db_or_none
+from modules.paths import data_path
+from modules.slice_repository import list_slices
+from modules.ui import status_text
 
 
 def mark_flat_roi_manual():
@@ -229,11 +236,67 @@ def show_roi_image(img, flat_roi, lesion_roi, background_roi):
     )
 
 
-def show_recommendation():
-    st.header("영상 품질 알고리즘 추천")
+def _load_registered_case_image():
+    uid = st.session_state.get("uid", "")
+    role = st.session_state.get("role", "")
+    db = get_db_or_none()
+    cases = list_visible_cases(db, role, uid)
+    if not cases:
+        st.caption("볼 수 있는 케이스가 없습니다.")
+        return None, None
 
-    st.caption("영상 특성에 맞는 필터 설정을 비교하고 추천합니다.")
+    cases_by_id = {c["case_id"]: c for c in cases}
+    col_case, col_slice = st.columns([2, 3])
+    with col_case:
+        case_id = st.selectbox(
+            "케이스 선택",
+            list(cases_by_id),
+            key="recommend_case_id",
+            format_func=lambda cid: (
+                f"{cid} · {cases_by_id[cid].get('title', '')} "
+                f"({status_text(cases_by_id[cid].get('status'))})"
+            ),
+        )
 
+    case = cases_by_id[case_id]
+    slices = list_slices(case["case_id"], firestore_client=db)
+    if not slices:
+        st.info("이 케이스에 등록된 슬라이스가 없습니다.")
+        return None, None
+
+    n_slices = len(slices)
+    with col_slice:
+        if n_slices > 1:
+            position = st.slider(
+                "슬라이스 위치",
+                min_value=1,
+                max_value=n_slices,
+                value=(n_slices + 1) // 2,
+                key=f"recommend_slice_{case_id}",
+            )
+        else:
+            position = 1
+            st.caption("슬라이스 1 / 1")
+
+    slice_idx = position - 1
+    selected_slice = slices[slice_idx]
+    file_path = selected_slice.get("file_path")
+    if not file_path:
+        st.error("슬라이스 파일 경로가 없습니다.")
+        return None, None
+
+    try:
+        with Image.open(data_path(file_path)) as pil_img:
+            img = np.array(pil_img.convert("L"))
+    except (OSError, ValueError):
+        st.error("이미지를 불러올 수 없습니다.")
+        return None, None
+
+    source_id = f"case:{case_id}:{slice_idx}:{file_path}"
+    return img, source_id
+
+
+def _load_uploaded_image():
     uploaded_file = st.file_uploader(
         "CT 영상 업로드",
         type=["png", "jpg", "jpeg"]
@@ -241,7 +304,7 @@ def show_recommendation():
 
     if uploaded_file is None:
         st.caption("PNG 또는 JPG 영상을 업로드해 주세요.")
-        return
+        return None, None
 
     file_bytes = np.frombuffer(
         uploaded_file.getvalue(),
@@ -255,9 +318,32 @@ def show_recommendation():
 
     if img is None:
         st.error("이미지를 불러올 수 없습니다.")
+        return None, None
+
+    return img, uploaded_file.file_id
+
+
+def show_recommendation():
+    st.header("영상 품질 알고리즘 추천")
+
+    st.caption("영상 특성에 맞는 필터 설정을 비교하고 추천합니다.")
+
+    source_mode = st.radio(
+        "영상 선택 방법",
+        ["등록된 케이스", "PNG 업로드"],
+        horizontal=True,
+        key="recommend_source_mode",
+    )
+
+    if source_mode == "등록된 케이스":
+        img, source_id = _load_registered_case_image()
+    else:
+        img, source_id = _load_uploaded_image()
+
+    if img is None:
         return
 
-    initialize_flat_roi(img, uploaded_file.file_id)
+    initialize_flat_roi(img, source_id)
 
     left, right = st.columns([5, 4])
 
