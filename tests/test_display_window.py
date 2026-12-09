@@ -52,3 +52,19 @@ def test_bad_inputs():
 
 def test_window_text():
     assert window_text(-600, 1500) == "W 1500 / C -600"
+
+
+def test_display_lut_matches_window():
+    from modules.display_window import display_lut
+
+    saved_lut = display_lut(LUNG, -600, 1500)
+    assert np.abs(saved_lut.astype(int) - np.arange(256)).max() <= 1  # 저장 창이면 거의 그대로
+
+    lut = display_lut(LUNG, 40, 400)  # 종격동: -160 HU 이하는 검정, 240 HU 이상은 흰색
+    gray_at = lambda hu: int(round((hu + 1350) / 1500 * 255))
+    assert lut[gray_at(-500)] == 0
+    assert lut[255] == round((150 + 160) / 400 * 255)  # 저장 범위 끝(150 HU)
+    assert lut.dtype == np.uint8 and lut.shape == (256,)
+
+    inverted = display_lut(LUNG, 40, 400, invert=True)
+    assert np.array_equal(inverted.astype(int), 255 - lut.astype(int))
