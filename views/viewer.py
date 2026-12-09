@@ -16,6 +16,7 @@ from modules.case_service import list_visible_cases
 from modules.cine import show_cine
 from modules.case_selection import pick_case_id
 from modules.db import get_db_or_none
+from modules import display_window as dw
 from modules.lung_overlay import (
     LUNG_COLORS,
     lung_areas,
@@ -47,6 +48,9 @@ from modules.volume import PLANE_LABELS, plane_size, reslice, stack_slices
 FIGURE_KEY = "viewer_figure"
 TOOLS = {"roi": "ROI 선택", "length": "길이 측정"}
 LAYOUT_KEY = "viewer_layout"
+WIN_CENTER_KEY = "viewer_win_center"
+WIN_WIDTH_KEY = "viewer_win_width"
+WIN_INVERT_KEY = "viewer_win_invert"
 ROI_KEYS = ("x", "y", "w", "h")
 
 
@@ -104,6 +108,13 @@ def load_case_mask(case_id: str):
 def move_slice(slider_key: str, delta: int, size: int) -> None:
     """이전·다음 버튼. 슬라이더를 그린 뒤 같은 key 값을 바꾸면 에러가 나서 콜백에서 바꾼다."""
     st.session_state[slider_key] = step_position(st.session_state[slider_key], delta, size)
+
+
+def apply_window_preset(preset: str, saved: dict) -> None:
+    """밝기·대비 프리셋 버튼. 슬라이더 key 값을 바꾸므로 콜백에서 바꾼다."""
+    window = dw.preset_window(preset, saved)
+    st.session_state[WIN_CENTER_KEY] = int(round(window["center"]))
+    st.session_state[WIN_WIDTH_KEY] = int(round(window["width"]))
 
 
 def mark_current_roi(case_id: str, plane: str) -> None:
@@ -184,6 +195,32 @@ with right:
         help="길이 측정: 영상 위에서 시작점부터 끝점까지 끌면 두 점 사이 길이를 잽니다.",
     ) or "roi"
 axial = plane == "axial"
+
+# ---------- 밝기·대비 (표시 창, 오른쪽) ----------
+# 화면 색 범위만 바꾼다. 필터·ROI 통계·화질 지표·저장 결과에는 영향이 없다
+saved_win = dw.saved_window(case)
+if st.session_state.get("viewer_win_case") != case_id:
+    # 케이스가 바뀌면 그 케이스가 저장된 창에서 다시 시작한다. 같은 케이스 안에서는 슬라이스·단면을 옮겨도 유지
+    apply_window_preset("saved", saved_win)
+    st.session_state["viewer_win_case"] = case_id
+with right.expander("밝기·대비 (W/L)"):
+    preset_cols = st.columns(len(dw.PRESETS))
+    for preset_col, (preset, spec) in zip(preset_cols, dw.PRESETS.items()):
+        preset_col.button(
+            spec["label"], key=f"viewer_win_{preset}", on_click=apply_window_preset, args=(preset, saved_win),
+            width="stretch",
+        )
+    st.slider("창 중심 C (HU)", *dw.CENTER_LIMITS, step=10, key=WIN_CENTER_KEY,
+              help="낮추면 영상이 밝아지고, 높이면 어두워집니다.")
+    st.slider("창 너비 W (HU)", *dw.WIDTH_LIMITS, step=10, key=WIN_WIDTH_KEY,
+              help="좁히면 대비가 강해지고, 넓히면 더 넓은 범위가 보입니다.")
+    st.checkbox("흑백 반전", key=WIN_INVERT_KEY)
+    stored_low, stored_high = dw.stored_hu_range(saved_win)
+    st.caption(f"저장된 영상은 {stored_low:.0f}~{stored_high:.0f} HU만 담고 있어, 그 밖은 흰색·검은색으로만 보입니다.")
+win_center = st.session_state[WIN_CENTER_KEY]
+win_width = st.session_state[WIN_WIDTH_KEY]
+win_invert = st.session_state.get(WIN_INVERT_KEY, False)
+display_range = dw.gray_range(win_center, win_width, saved_win)
 
 # ---------- 왼쪽: 영상 → 슬라이스 이동 → 시네 → 상태 표시줄 순서로 자리 잡기 ----------
 image_box = left.container()
@@ -468,8 +505,10 @@ def ai_status_text(area, title, unit):
 
 
 # PACS처럼 영상 위 네 모서리에 검사·처리 정보를 깐다. 환자 정보는 쓰지 않고 케이스 ID만 쓴다
-window = case.get("window_setting") or {}
-window_text = f"W {window['width']} / C {window['center']}" if {"width", "center"} <= window.keys() else ""
+# 지금 화면에 쓰는 창. 저장 창과 다르면 표시만 바꾼 것이라 "표시"를 붙인다
+window_text = dw.window_text(win_center, win_width) + (
+    "" if dw.is_saved_window(win_center, win_width, saved_win) else " (표시)"
+) + (" · 반전" if win_invert else "")
 slice_text = position_text(plane, position, n_positions)
 ai_title = "AI 폐 분할" if axial else "3D AI 폐 분할 (전체 부피)"
 ai_unit = ("cm²" if spacing is not None else "px") if axial else ("L" if spacing is not None else "px")
@@ -538,17 +577,19 @@ with cine_box:
         except (OSError, ValueError) as e:
             st.warning(f"시네 플레이어를 불러올 수 없습니다: {e}")
 
+# 이진화 결과(0/255)는 창을 바꾸면 흰·검 두 값이 같이 사라질 수 있어 결과 칸에는 적용하지 않는다
+zranges = (display_range, display_range if measurable else None)
 if layout == "compare":
     fig = build_compare_figure(
         original, processed, roi if roi_ok else None, contours=contours, corners=corners, height=fig_height,
-        line=line,
+        line=line, zranges=zranges, invert=win_invert,
     )
 else:
     col = 0 if layout == "original" else 1
     fig = build_single_figure(
         (original, processed)[col], roi if roi_ok else None,
         contour=contours[col] if contours else None, corners=corners[col],
-        border=PANEL_BORDERS[col], height=fig_height, line=line,
+        border=PANEL_BORDERS[col], height=fig_height, line=line, zrange=zranges[col], invert=win_invert,
     )
 fig.update_layout(dragmode="lasso" if tool == "length" else "select")
 image_box.plotly_chart(

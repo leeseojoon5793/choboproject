@@ -74,3 +74,20 @@ def test_corner_overlays_draw_panel_borders():
     borders = [s for s in fig.layout.shapes if s.xref.endswith("domain")]
     assert len(borders) == 2
     assert borders[0].line.color != borders[1].line.color
+
+def test_display_window_changes_only_color_range():
+    import numpy as np
+    from modules.viewer_figure import GRAY_INVERTED, build_compare_figure, build_single_figure
+
+    img = np.arange(16, dtype=np.uint8).reshape(4, 4)
+    fig = build_compare_figure(img, img, zranges=((10, 200), (0, 255)), invert=True)
+    heatmaps = [t for t in fig.data if t.type == "heatmap"]
+    assert (heatmaps[0].zmin, heatmaps[0].zmax) == (10, 200)
+    assert (heatmaps[1].zmin, heatmaps[1].zmax) == (0, 255)
+    assert all(np.array_equal(h.z, img) for h in heatmaps)  # 영상 값은 그대로
+    assert heatmaps[0].colorscale[0][1] == GRAY_INVERTED[0][1]
+
+    single = build_single_figure(img, zrange=(50, 60))
+    assert (single.data[0].zmin, single.data[0].zmax) == (50, 60)
+    default = build_single_figure(img)
+    assert (default.data[0].zmin, default.data[0].zmax) == (0, 255)
