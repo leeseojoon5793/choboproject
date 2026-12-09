@@ -7,6 +7,10 @@ ROLE_COLORS = {"register": "blue", "reviewer": "green", "admin": "violet"}
 
 APP_NAME = "흉부 CT 검토 시스템"
 APP_DESC = "저선량 흉부 CT 영상 등록 · 검토 · 화질 개선"
+DEV_MODE_WARNING = (
+    "개발 모드로 실행 중입니다. 비밀번호 없이 누구나 어떤 역할로든 로그인할 수 있습니다. "
+    "실제 서버라면 .streamlit/secrets.toml 설정을 확인하세요."
+)
 NOTICE = "교육·연구용 프로토타입입니다. 진단 목적으로 사용할 수 없으며 공개 데이터셋(TCIA LDCT)만 다룹니다."
 
 
@@ -91,6 +95,9 @@ def _user_card():
 def login_box():
     if "uid" in st.session_state:
         _user_card()
+        if _firebase_settings() is None:
+            # 서버에 secrets.toml이 빠진 채 배포되면 누구나 관리 담당으로 들어올 수 있어서, 모든 화면에서 눈에 띄게 알린다
+            st.error(DEV_MODE_WARNING, icon=":material/warning:")
     else:
         _login_screen()
 
