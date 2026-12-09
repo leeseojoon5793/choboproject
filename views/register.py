@@ -4,10 +4,10 @@ import streamlit as st
 
 from modules.auth import require_login
 from modules.case_repository import register_case, register_slice
-from modules.case_validator import (
-    MAX_CASE_ID_LENGTH, MAX_TITLE_LENGTH, CaseValidationError, validate_image_file,
-)
+from modules.case_validator import CaseValidationError, validate_image_file
 from modules.db import get_db_or_none
+
+from modules.case_validator import MAX_CASE_ID_LENGTH, MAX_TITLE_LENGTH
 
 FIXED_MANUFACTURER = "SIEMENS"
 FIXED_MODEL = "Somatom Definition Flash"
