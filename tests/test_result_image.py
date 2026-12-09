@@ -9,8 +9,40 @@ from modules.result_image import make_result_path, save_processed_result, save_r
 
 def test_result_path_format():
     now = datetime(2026, 11, 27, 11, 30, 5, tzinfo=timezone.utc)
-    path = make_result_path("C001", "C001_003", "median", now=now)
-    assert path == "results/C001/C001_003_median_20261127T113005Z.png"
+    path = make_result_path("C001", "C001_003", "median", now=now, token="ab12cd34")
+    assert path == "results/C001/C001_003_median_20261127T113005Z_ab12cd34.png"
+
+
+def test_same_second_paths_differ():
+    now = datetime(2026, 11, 27, 11, 30, 5, tzinfo=timezone.utc)
+    paths = {make_result_path("C001", "C001_003", "median", now=now) for _ in range(50)}
+    assert len(paths) == 50
+
+
+def test_existing_file_never_overwritten(tmp_path, monkeypatch):
+    monkeypatch.setattr("modules.paths.get_data_dir", lambda: tmp_path)
+    save_result_image(np.zeros((4, 4), np.uint8), "results/C001/a.png")
+
+    with pytest.raises(FileExistsError):
+        save_result_image(np.full((4, 4), 255, np.uint8), "results/C001/a.png")
+
+    assert np.array(Image.open(tmp_path / "results/C001/a.png")).max() == 0
+
+
+def test_failed_second_save_keeps_first_result(tmp_path, monkeypatch):
+    # 같은 초에 두 번 저장하고 두 번째 이력 기록이 실패해도, 첫 번째 결과 영상은 남아야 한다
+    monkeypatch.setattr("modules.paths.get_data_dir", lambda: tmp_path)
+    fixed = datetime(2026, 11, 27, 11, 30, 5, tzinfo=timezone.utc)
+    import modules.result_image as ri
+    real = ri.make_result_path
+    monkeypatch.setattr(ri, "make_result_path", lambda *a, **k: real(*a, now=fixed, **k))
+
+    first = save_processed_result(**save_args(tmp_path))
+    with pytest.raises(RuntimeError):
+        save_processed_result(**save_args(tmp_path, firestore_client=BrokenFirestore()))
+
+    assert (tmp_path / first["result_path"]).exists()
+    assert saved_pngs(tmp_path) == [tmp_path / first["result_path"]]
 
 
 def test_saved_image_has_same_pixels(tmp_path, monkeypatch):
