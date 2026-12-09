@@ -205,16 +205,18 @@ if st.session_state.get("viewer_win_case") != case_id:
     st.session_state["viewer_win_case"] = case_id
 with right.expander("밝기·대비 (W/L)"):
     preset_cols = st.columns(len(dw.PRESETS))
-    for preset_col, (preset, spec) in zip(preset_cols, dw.PRESETS.items()):
+    # 숫자 키 1~4로 바로 바꾼다 (판독 뷰어의 창 프리셋 키처럼)
+    for number, (preset_col, (preset, spec)) in enumerate(zip(preset_cols, dw.PRESETS.items()), start=1):
         preset_col.button(
             spec["label"], key=f"viewer_win_{preset}", on_click=apply_window_preset, args=(preset, saved_win),
-            width="stretch",
+            width="stretch", shortcut=str(number), help=f"단축키 {number}",
         )
     st.slider("창 중심 C (HU)", *dw.CENTER_LIMITS, step=10, key=WIN_CENTER_KEY,
               help="낮추면 영상이 밝아지고, 높이면 어두워집니다.")
     st.slider("창 너비 W (HU)", *dw.WIDTH_LIMITS, step=10, key=WIN_WIDTH_KEY,
               help="좁히면 대비가 강해지고, 넓히면 더 넓은 범위가 보입니다.")
     st.checkbox("흑백 반전", key=WIN_INVERT_KEY)
+    st.caption("단축키: 1 저장 창 · 2 폐 · 3 종격동 · 4 뼈 · ↑/↓ 이전·다음 슬라이스 · Home/End 처음·끝")
     stored_low, stored_high = dw.stored_hu_range(saved_win)
     st.caption(f"저장된 영상은 {stored_low:.0f}~{stored_high:.0f} HU만 담고 있어, 그 밖은 흰색·검은색으로만 보입니다.")
 win_center = st.session_state[WIN_CENTER_KEY]
@@ -245,14 +247,23 @@ if n_positions > 1:
     if slider_key not in st.session_state:
         st.session_state[slider_key] = start_position(plane, n_positions)
     shown = st.session_state[slider_key]
-    prev_col, slider_col, next_col = nav_box.columns([1, 12, 1], vertical_alignment="bottom")
+    first_col, prev_col, slider_col, next_col, last_col = nav_box.columns([1, 1, 12, 1, 1], vertical_alignment="bottom")
+    # 판독 뷰어처럼 키보드로 넘긴다 (↑/↓ 한 장, Home/End 처음·끝). 끝 위치에서는 버튼이 꺼져 키도 무시된다
+    first_col.button(
+        "⏮", key=f"{slider_key}_first", help="처음 (Home)", disabled=shown <= 1, shortcut="Home",
+        on_click=move_slice, args=(slider_key, -n_positions, n_positions),
+    )
     prev_col.button(
-        "◀", key=f"{slider_key}_prev", help="이전", disabled=shown <= 1,
+        "◀", key=f"{slider_key}_prev", help="이전 (↑)", disabled=shown <= 1, shortcut="Up",
         on_click=move_slice, args=(slider_key, -1, n_positions),
     )
     next_col.button(
-        "▶", key=f"{slider_key}_next", help="다음", disabled=shown >= n_positions,
+        "▶", key=f"{slider_key}_next", help="다음 (↓)", disabled=shown >= n_positions, shortcut="Down",
         on_click=move_slice, args=(slider_key, 1, n_positions),
+    )
+    last_col.button(
+        "⏭", key=f"{slider_key}_last", help="끝 (End)", disabled=shown >= n_positions, shortcut="End",
+        on_click=move_slice, args=(slider_key, n_positions, n_positions),
     )
     position = slider_col.slider(slider_label, 1, n_positions, key=slider_key)
 else:
