@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from modules.plane_view import (
-    LAYOUTS, available_planes, case_spacing, figure_height, fit_roi, layout_height, mask_slice, position_text,
+    LAYOUTS, available_planes, case_spacing, compact_corners, figure_height, fit_roi, layout_height, mask_slice, position_text,
     start_position, step_position,
 )
 
@@ -119,3 +119,11 @@ def test_layout_height():
 
 def test_layouts_order():
     assert list(LAYOUTS) == ["compare", "original", "result"]
+
+
+def test_compact_corners_only_for_reslice_compare():
+    assert compact_corners("coronal", "compare")
+    assert compact_corners("sagittal", "compare")
+    assert not compact_corners("axial", "compare")
+    assert not compact_corners("coronal", "original")
+    assert not compact_corners("sagittal", "result")

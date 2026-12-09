@@ -18,6 +18,7 @@ CORNERS = {
 PANEL_BORDERS = ("#2a3441", "#4c9aff")  # 원본 칸, 결과 칸 (결과 칸을 지금 보고 있는 칸으로 강조)
 # ROI는 PACS 측정 도구처럼 가는 노란 선으로 (빨강 두께 2는 영상보다 눈에 띄었다)
 ROI_LINE = dict(color="#ffd54f", width=1)
+MEASURE_COLOR = "#7ee787"
 
 
 def build_compare_figure(
@@ -26,6 +27,7 @@ def build_compare_figure(
     contours: tuple[dict | None, dict | None] | None = None,
     corners: tuple[dict, dict] | None = None,
     height: int = 460,
+    line: dict | None = None,
 ) -> go.Figure:
     """원본과 결과를 나란히 그린다. 두 칸은 확대·이동이 같이 움직이고, ROI가 있으면 노란 사각형을 그린다.
 
@@ -33,6 +35,7 @@ def build_compare_figure(
     contours는 (원본 칸, 결과 칸)에 그릴 폐 윤곽선이다. lung_contours()의 결과를 넣고, 안 그릴 칸은 None.
     corners는 (원본 칸, 결과 칸)의 네 모서리 글자로 {"tl", "tr", "bl", "br"} 중 필요한 것만 넣는다.
     corners를 주면 labels 대신 이것을 그린다. 줄바꿈은 "<br>".
+    line은 길이 측정선 {"x0", "y0", "x1", "y1", "text"}로, 두 칸에 같이 그린다.
     """
     fig = make_subplots(rows=1, cols=2, shared_xaxes="all", shared_yaxes="all", horizontal_spacing=0.01)
     for col, img in enumerate((original, processed), start=1):
@@ -41,7 +44,7 @@ def build_compare_figure(
             contour=contours[col - 1] if contours is not None else None,
             label=labels[col - 1],
             corner_texts=corners[col - 1] if corners is not None else None,
-            border=PANEL_BORDERS[col - 1],
+            border=PANEL_BORDERS[col - 1], line=line,
         )
     return _finish(fig, height)
 
@@ -49,16 +52,17 @@ def build_compare_figure(
 def build_single_figure(
     img: np.ndarray, roi: dict | None = None, contour: dict | None = None,
     corners: dict | None = None, label: str = "", border: str = PANEL_BORDERS[0], height: int = 650,
+    line: dict | None = None,
 ) -> go.Figure:
     """영상 한 장을 크게 그린다(1×1). ROI·윤곽선·모서리 글자는 build_compare_figure의 한 칸과 같다."""
     fig = make_subplots(rows=1, cols=1)
-    _add_panel(fig, 1, img, roi, contour=contour, label=label, corner_texts=corners, border=border)
+    _add_panel(fig, 1, img, roi, contour=contour, label=label, corner_texts=corners, border=border, line=line)
     return _finish(fig, height)
 
 
 def _add_panel(
     fig: go.Figure, col: int, img: np.ndarray, roi: dict | None,
-    contour: dict | None, label: str, corner_texts: dict | None, border: str,
+    contour: dict | None, label: str, corner_texts: dict | None, border: str, line: dict | None = None,
 ) -> None:
     """영상 한 칸: 히트맵, ROI 사각형, 폐 윤곽선, 모서리 글자, 테두리."""
     fig.add_trace(
@@ -87,6 +91,20 @@ def _add_panel(
                     row=1, col=col,
                 )
     axis = "" if col == 1 else str(col)
+    if line is not None:
+        fig.add_trace(
+            go.Scatter(
+                x=[line["x0"], line["x1"]], y=[line["y0"], line["y1"]], mode="lines+markers",
+                line=dict(color=MEASURE_COLOR, width=2), marker=dict(size=6, color=MEASURE_COLOR),
+                hoverinfo="skip", showlegend=False,
+            ),
+            row=1, col=col,
+        )
+        fig.add_annotation(
+            x=line["x1"], y=line["y1"], xref=f"x{axis}", yref=f"y{axis}", text=line["text"],
+            showarrow=False, xshift=8, yshift=-12, xanchor="left",
+            font=dict(size=12, color=MEASURE_COLOR), bgcolor="rgba(0,0,0,0.6)",
+        )
     if corner_texts is None:
         texts = {"tl": label}
         font = dict(size=12, color="#e0e0e0")

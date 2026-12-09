@@ -7,29 +7,45 @@ import pandas as pd
 import streamlit as st
 from PIL import Image
 
+from algorithms.auto_roi import find_flat_roi
 from algorithms.lung_seg import ai_available, load_volume_mask, segment_lungs
 from algorithms.otsu import otsu_value
 from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
 from modules.auth import require_login
 from modules.case_service import list_visible_cases
+from modules.cine import show_cine
 from modules.case_selection import pick_case_id
 from modules.db import get_db_or_none
-from modules.lung_overlay import LUNG_COLORS, lung_areas, lung_contours
+from modules.lung_overlay import (
+    LUNG_COLORS,
+    lung_areas,
+    lung_areas_cm2,
+    lung_contours,
+    lung_volumes_l,
+)
 from modules.paths import data_path
 from modules.permissions import can_edit
 from modules.plane_view import (
-    LAYOUTS, available_planes, case_spacing, fit_roi, layout_height, mask_slice, position_text, start_position,
-    step_position,
+    LAYOUTS, available_planes, case_spacing, compact_corners, fit_roi, layout_height, mask_slice, position_text,
+    start_position, step_position,
 )
 from modules.process_log import list_process_logs
 from modules.result_image import save_processed_result
 from modules.roi import roi_histogram, roi_stats
+from modules.roi_state import (
+    clear_roi,
+    initialize_roi_state,
+    is_roi_set,
+    mark_roi_set,
+)
 from modules.slice_repository import list_slices
 from modules.ui import format_time, status_text, user_label
+from modules.measure import line_from_lasso, line_length, pixel_mm
 from modules.viewer_figure import PANEL_BORDERS, build_compare_figure, build_single_figure, roi_from_box
 from modules.volume import PLANE_LABELS, plane_size, reslice, stack_slices
 
 FIGURE_KEY = "viewer_figure"
+TOOLS = {"roi": "ROI 선택", "length": "길이 측정"}
 LAYOUT_KEY = "viewer_layout"
 ROI_KEYS = ("x", "y", "w", "h")
 
@@ -48,6 +64,37 @@ def load_volume(file_paths: tuple[str, ...]) -> np.ndarray:
     return stack_slices([np.array(Image.open(data_path(p)).convert("L")) for p in file_paths])
 
 
+@st.cache_data(show_spinner=False, max_entries=4)
+def load_cine_frames(
+    file_paths: tuple[str, ...],
+    plane: str,
+    pixel_spacing: tuple[float, ...] = (),
+    slice_spacing: float = 0.0,
+) -> list[np.ndarray]:
+    """시네 재생용 원본 프레임을 생성하고 캐시한다."""
+    if plane == "axial":
+        return [
+            np.array(Image.open(data_path(path)).convert("L"), dtype=np.uint8)
+            for path in file_paths
+        ]
+
+    volume = load_volume(file_paths)
+    spacing_info = {
+        "pixel": list(pixel_spacing),
+        "slice": slice_spacing,
+    }
+
+    total = plane_size(volume, plane)
+    indices = list(range(0, total, 4))
+    if indices and indices[-1] != total - 1:
+        indices.append(total - 1)
+
+    return [
+        np.asarray(reslice(volume, plane, i, spacing_info), dtype=np.uint8)
+        for i in indices
+    ]
+
+
 @st.cache_data(show_spinner=False, max_entries=4, ttl=600)
 def load_case_mask(case_id: str):
     """시리즈 전체를 미리 분할해 저장한 3차원 AI 마스크. 없으면 None."""
@@ -57,6 +104,32 @@ def load_case_mask(case_id: str):
 def move_slice(slider_key: str, delta: int, size: int) -> None:
     """이전·다음 버튼. 슬라이더를 그린 뒤 같은 key 값을 바꾸면 에러가 나서 콜백에서 바꾼다."""
     st.session_state[slider_key] = step_position(st.session_state[slider_key], delta, size)
+
+
+def mark_current_roi(case_id: str, plane: str) -> None:
+    """숫자 입력으로 현재 케이스·단면의 ROI를 지정한다."""
+    mark_roi_set(st.session_state, case_id, plane)
+
+
+def clear_current_roi(case_id: str, plane: str) -> None:
+    """현재 케이스·단면의 ROI를 지운다."""
+    clear_roi(st.session_state, case_id, plane, ROI_KEYS)
+    st.session_state.pop("viewer_roi_auto_error", None)
+
+
+def auto_select_roi(original: np.ndarray, case_id: str, plane: str) -> None:
+    """평탄 영역 자동 탐색 결과를 현재 ROI로 지정한다."""
+    try:
+        picked = find_flat_roi(original)
+    except ValueError as exc:
+        st.session_state["viewer_roi_auto_error"] = str(exc)
+        return
+
+    for key in ROI_KEYS:
+        st.session_state[f"roi_{key}"] = picked[key]
+
+    mark_roi_set(st.session_state, case_id, plane)
+    st.session_state.pop("viewer_roi_auto_error", None)
 
 
 uid, role = require_login()
@@ -106,11 +179,16 @@ with right:
     layout = st.segmented_control(
         "화면 (1×2 / 1×1)", list(LAYOUTS), format_func=LAYOUTS.get, default="compare", key=LAYOUT_KEY,
     ) or "compare"
+    tool = st.segmented_control(
+        "마우스", list(TOOLS), format_func=TOOLS.get, default="roi", key="viewer_tool",
+        help="길이 측정: 영상 위에서 시작점부터 끝점까지 끌면 두 점 사이 길이를 잽니다.",
+    ) or "roi"
 axial = plane == "axial"
 
-# ---------- 왼쪽: 영상 → 슬라이스 이동 → 상태 표시줄 순서로 자리 잡기 ----------
+# ---------- 왼쪽: 영상 → 슬라이스 이동 → 시네 → 상태 표시줄 순서로 자리 잡기 ----------
 image_box = left.container()
 nav_box = left.container()
+cine_box = left.container()
 status_box = left.container()
 volume = None
 if axial:
@@ -126,7 +204,7 @@ else:
 if n_positions > 1:
     slider_key = f"slice_{case['case_id']}" if axial else f"slice_{case['case_id']}_{plane}"
     slider_label = "슬라이스" if axial else f"{PLANE_LABELS[plane]} 위치"
-    # 값은 session_state로만 관리한다(이전·다음 버튼 콜백이 같은 key를 바꾸기 때문에 value=를 주지 않는다)
+    # 값은 session_state로만 관리한다(이전·다음 버튼 콜백이 같은 key 값을 바꾸기 때문에 value=를 주지 않는다)
     if slider_key not in st.session_state:
         st.session_state[slider_key] = start_position(plane, n_positions)
     shown = st.session_state[slider_key]
@@ -157,6 +235,11 @@ else:
     image_id = None
     original = reslice(volume, plane, index, spacing)
 height, width = original.shape
+
+# 케이스나 단면이 바뀌면 ROI를 해제한다. 슬라이스 이동은 같은 단면이므로 유지한다.
+context_changed = initialize_roi_state(st.session_state, case_id, plane, ROI_KEYS)
+if context_changed:
+    st.session_state.pop("viewer_roi_auto_error", None)
 
 # ---------- 필터 선택 (오른쪽) ----------
 with right:
@@ -211,20 +294,42 @@ show_ai = show_ai and ai_possible
 contours = None
 areas = None
 ai_seconds = None
+
 if show_ai and not axial:
     # 3차원 마스크는 원본 시리즈로 계산한 것이라 원본 칸에만 그린다
     contours = (lung_contours(mask_cut), None)
-    areas = (lung_areas(mask_cut), None)
+
+    if spacing is not None and mask3d is not None:
+        areas = (lung_volumes_l(mask3d, spacing), None)
+    else:
+        areas = (lung_areas(mask_cut), None)
+
 elif show_ai:
     try:
         with st.spinner("AI가 폐 영역을 찾는 중입니다..."):
             mask_before, sec_before = run_lung_seg(original)
             mask_after, sec_after = run_lung_seg(processed)
+
     except Exception:
         status_box.warning("AI 분할을 실행하지 못했습니다. 잠시 후 다시 시도해 주세요.")
+
     else:
-        contours = (lung_contours(mask_before), lung_contours(mask_after))
-        areas = (lung_areas(mask_before), lung_areas(mask_after))
+        contours = (
+            lung_contours(mask_before),
+            lung_contours(mask_after),
+        )
+
+        if spacing is not None:
+            areas = (
+                lung_areas_cm2(mask_before, spacing["pixel"]),
+                lung_areas_cm2(mask_after, spacing["pixel"]),
+            )
+        else:
+            areas = (
+                lung_areas(mask_before),
+                lung_areas(mask_after),
+            )
+
         ai_seconds = (sec_before, sec_after)
 
 # ---------- ROI: 영상 위 드래그 → 숫자 입력칸에 반영 ----------
@@ -233,20 +338,44 @@ try:
     boxes = selection["selection"]["box"]
 except (KeyError, TypeError):
     boxes = []
-if boxes and boxes[-1] != st.session_state.get("roi_box_used"):
+
+if tool == "roi" and boxes and boxes[-1] != st.session_state.get("roi_box_used"):
     picked = roi_from_box(boxes[-1], original.shape)
     if picked is not None:
         for k in ROI_KEYS:
             st.session_state[f"roi_{k}"] = picked[k]
+        mark_roi_set(st.session_state, case_id, plane)
     st.session_state["roi_box_used"] = boxes[-1]
 
-# 처음 열 때는 가운데 64픽셀. 케이스·단면이 바뀌어 영상 크기가 달라지면 ROI 전체가 영상 안에 들어오게 당긴다
+# ---------- 길이 측정: 측정 모드에서 끈 경로의 시작점과 끝점 사이. 다른 영상으로 넘어가면 지운다 ----------
+measure_at = (case["case_id"], plane, index)
+try:
+    lassos = selection["selection"]["lasso"]
+except (KeyError, TypeError):
+    lassos = []
+if lassos and lassos[-1] != st.session_state.get("lasso_used"):
+    st.session_state["lasso_used"] = lassos[-1]
+    st.session_state["measure"] = (measure_at, line_from_lasso(lassos[-1], original.shape))
+measured = st.session_state.get("measure")
+line = measured[1] if measured and measured[0] == measure_at else None
+length_text = ""
+if line:
+    mm = pixel_mm(plane, spacing, original.shape, len(slices))
+    length_text = f"{line_length(line, mm):.1f} mm" if mm else f"{line_length(line, None):.0f} px"
+    line = {**line, "text": length_text}
+
+# ROI 좌표의 기본값은 입력칸 표시용일 뿐, ROI 지정 상태로 취급하지 않는다.
 roi_size = min(64, width, height)
 defaults = {"x": (width - roi_size) // 2, "y": (height - roi_size) // 2, "w": roi_size, "h": roi_size}
 limits = {"x": (0, width - 1), "y": (0, height - 1), "w": (1, width), "h": (1, height)}
-fitted = fit_roi({k: st.session_state.get(f"roi_{k}", defaults[k]) for k in ROI_KEYS}, width, height)
+
+fitted = fit_roi(
+    {k: st.session_state.get(f"roi_{k}", defaults[k]) for k in ROI_KEYS},
+    width,
+    height,
+)
 for k in ROI_KEYS:
-    st.session_state[f"roi_{k}"] = fitted[k]
+    st.session_state.setdefault(f"roi_{k}", fitted[k])
 
 if measurable:
     with right.expander("ROI 직접 입력 (픽셀)"):
@@ -254,12 +383,40 @@ if measurable:
         names = {"x": "가로 시작", "y": "세로 시작", "w": "폭", "h": "높이"}
         for k in ROI_KEYS:
             low, high = limits[k]
-            st.number_input(names[k], low, high, key=f"roi_{k}")
+            st.number_input(
+                names[k],
+                low,
+                high,
+                key=f"roi_{k}",
+                on_change=mark_current_roi,
+                args=(case_id, plane),
+            )
+
+    with right:
+        st.button(
+            "자동 ROI (평탄 영역)",
+            key="viewer_auto_roi",
+            on_click=auto_select_roi,
+            args=(original, case_id, plane),
+        )
+        st.button(
+            "ROI 지우기",
+            key="viewer_clear_roi",
+            on_click=clear_current_roi,
+            args=(case_id, plane),
+            disabled=not is_roi_set(st.session_state, case_id, plane),
+        )
+
+        auto_error = st.session_state.get("viewer_roi_auto_error")
+        if auto_error:
+            st.warning(f"자동 ROI를 찾지 못했습니다: {auto_error}")
+
 roi = {k: int(st.session_state[f"roi_{k}"]) for k in ROI_KEYS}
+roi_selected = is_roi_set(st.session_state, case_id, plane)
 
 roi_ok = False
 threshold = None
-if measurable:
+if measurable and roi_selected:
     try:
         before = roi_stats(original, roi)
         after = roi_stats(processed, roi)
@@ -271,6 +428,8 @@ elif key == "otsu":
 
 # ---------- 영상 (왼쪽) ----------
 short_name = ALGORITHMS[key]["label"].split(" (")[0]
+
+
 def describe(specs, values):
     """화면에 보일 설정 글자. 참/거짓은 켬/끔으로."""
     parts = []
@@ -283,65 +442,131 @@ def describe(specs, values):
 param_text = describe(ALGORITHMS[key]["params"], params)
 
 
-def ai_legend(area, title="AI 폐 분할"):
-    """AI 결과 칸 왼쪽 아래 글자. 색 네모로 어느 윤곽선이 어느 폐인지 보여준다."""
+def ai_legend(area, title="AI 폐 분할", unit="px"):
+    """AI 결과 칸 왼쪽 아래 글자. 색 네모로 어느 폐인지 보여준다."""
+    if unit == "px":
+        right_value = f"{area['right']:,}"
+        left_value = f"{area['left']:,}"
+    else:
+        right_value = f"{area['right']:.2f}"
+        left_value = f"{area['left']:.2f}"
+
     return (
         f"{title}<br>"
-        f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {area['right']:,} px<br>"
-        f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {area['left']:,} px"
+        f"<span style='color:{LUNG_COLORS[1]}'>■</span> 오른쪽 {right_value} {unit}<br>"
+        f"<span style='color:{LUNG_COLORS[2]}'>■</span> 왼쪽 {left_value} {unit}"
     )
+
+
+def ai_status_text(area, title, unit):
+    """모서리 대신 상태 줄에 쓰는 AI 결과. 상태 줄에는 색 네모를 못 그려서 색 이름을 쓴다."""
+    if unit == "px":
+        right_value, left_value = f"{area['right']:,}", f"{area['left']:,}"
+    else:
+        right_value, left_value = f"{area['right']:.2f}", f"{area['left']:.2f}"
+    return f"{title}: 오른쪽(하늘색) {right_value} {unit} · 왼쪽(주황색) {left_value} {unit}"
 
 
 # PACS처럼 영상 위 네 모서리에 검사·처리 정보를 깐다. 환자 정보는 쓰지 않고 케이스 ID만 쓴다
 window = case.get("window_setting") or {}
 window_text = f"W {window['width']} / C {window['center']}" if {"width", "center"} <= window.keys() else ""
 slice_text = position_text(plane, position, n_positions)
-ai_title = "AI 폐 분할" if axial else "3D AI 폐 분할"
+ai_title = "AI 폐 분할" if axial else "3D AI 폐 분할 (전체 부피)"
+ai_unit = ("cm²" if spacing is not None else "px") if axial else ("L" if spacing is not None else "px")
+# 관상·시상면 1×2는 칸이 낮아 모서리 글자가 폐를 덮는다. 케이스 ID만 남기고 AI 결과는 상태 줄로 옮긴다
+compact = compact_corners(plane, layout)
+ai_3d_shown = bool(areas) and not axial
+
 if roi_ok:
     measure_text = f"ROI 표준편차 {before['std']:.1f} → {after['std']:.1f}"
 elif threshold is not None:
     measure_text = f"Otsu 임계값 {threshold:.0f}"
 else:
     measure_text = ""
+
 corners = (
     {
-        "tl": f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
-              f"{case.get('body_part', '-')} · {case.get('slice_thickness_mm', '-')} mm",
+        "tl": html.escape(case["case_id"]) if compact else (
+            f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
+            f"{case.get('body_part', '-')} · {case.get('slice_thickness_mm', '-')} mm"
+        ),
         "tr": f"{slice_text}<br>원본",
-        "bl": ai_legend(areas[0], ai_title) if areas else f"{width}×{height}",
+        "bl": ai_legend(areas[0], ai_title, ai_unit) if areas and not compact else f"{width}×{height}",
         "br": window_text,
     },
     {
         "tl": f"{html.escape(short_name)}<br>{html.escape(param_text)}",
         "tr": f"{slice_text}<br>처리 결과",
-        "bl": ai_legend(areas[1], ai_title) if areas and areas[1] else "",
+        # 3D 마스크는 원본 시리즈로 계산해서 결과 칸에는 윤곽선이 없다. 빠진 이유를 칸 안에 적는다
+        "bl": "3D AI 결과는 원본 칸에만 표시" if ai_3d_shown else (
+            ai_legend(areas[1], ai_title, ai_unit) if areas and areas[1] else ""
+        ),
         "br": measure_text,
     },
 )
+
 fig_height = layout_height(layout, original.shape)
+
+# ---------- 시네 재생 ----------
+with cine_box:
+    cine_enabled = st.checkbox(
+        "시네 재생",
+        key=f"cine_enabled_{case_id}_{plane}",
+    )
+
+    # 토글을 켠 경우에만 프레임을 생성한다.
+    if cine_enabled:
+        file_paths = tuple(s["file_path"] for s in slices)
+        pixel_spacing = tuple(spacing["pixel"]) if spacing else ()
+        slice_spacing = spacing["slice"] if spacing else 0.0
+
+        try:
+            with st.spinner("시네 프레임을 준비하는 중입니다..."):
+                frames = load_cine_frames(
+                    file_paths,
+                    plane,
+                    pixel_spacing,
+                    slice_spacing,
+                )
+
+            show_cine(
+                frames,
+                fps=10,
+                height=max(500, fig_height + 80),
+            )
+
+        except (OSError, ValueError) as e:
+            st.warning(f"시네 플레이어를 불러올 수 없습니다: {e}")
+
 if layout == "compare":
     fig = build_compare_figure(
         original, processed, roi if roi_ok else None, contours=contours, corners=corners, height=fig_height,
+        line=line,
     )
 else:
     col = 0 if layout == "original" else 1
     fig = build_single_figure(
         (original, processed)[col], roi if roi_ok else None,
         contour=contours[col] if contours else None, corners=corners[col],
-        border=PANEL_BORDERS[col], height=fig_height,
+        border=PANEL_BORDERS[col], height=fig_height, line=line,
     )
+fig.update_layout(dragmode="lasso" if tool == "length" else "select")
 image_box.plotly_chart(
-    fig, key=FIGURE_KEY, on_select="rerun", selection_mode="box",
+    fig, key=FIGURE_KEY, on_select="rerun", selection_mode=("box", "lasso"),
     config={"scrollZoom": True, "displaylogo": False},
 )
 
-# 영상 아래 상태 줄: 위치·크기·창 값은 모서리 오버레이에 있으니 ROI 수치와 AI 추론 시간만
+# 영상 아래 상태 줄: ROI를 지정한 경우에만 ROI 수치와 AI 추론 시간을 표시한다.
 status = []
 if roi_ok:
     status.append(
         f"ROI {roi['w']}×{roi['h']} ({roi['x']}, {roi['y']}) · 평균 {before['mean']:.1f} → {after['mean']:.1f} · "
         f"표준편차 {before['std']:.1f} → {after['std']:.1f}"
     )
+if length_text:
+    status.append(f"길이 {length_text}" + ("" if spacing else " (간격 정보 없음)"))
+if compact and areas:
+    status.append(ai_status_text(areas[0], ai_title, ai_unit))
 if ai_seconds:
     status.append(f"AI 추론 {ai_seconds[0]:.2f}s / {ai_seconds[1]:.2f}s")
 if status:
@@ -365,6 +590,8 @@ with right:
         st.button("이 결과 저장", disabled=True)
         st.caption("관상·시상면 결과 저장은 지원하지 않습니다. 횡단면에서 저장해 주세요.")
     else:
+        if measurable and not roi_selected:
+            st.caption("ROI를 먼저 지정해 주세요 (드래그, 숫자 입력, 자동 ROI)")
         if st.button("이 결과 저장", disabled=measurable and not roi_ok):
             if measurable:
                 metrics = {
