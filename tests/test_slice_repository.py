@@ -33,18 +33,26 @@ class FakeDoc:
 
 
 class FakeFirestore:
-    """collection("images").stream()만 흉내 낸다."""
+    """collection("images").where(filter=...).stream()만 흉내 낸다."""
 
     def __init__(self, docs):
         self.docs = docs
         self.collection_name = None
+        self.filter = None
 
     def collection(self, name):
         self.collection_name = name
         return self
 
+    def where(self, *, filter):
+        self.filter = filter
+        return self
+
     def stream(self):
-        return [FakeDoc(d) for d in self.docs]
+        docs = self.docs
+        if self.filter is not None:
+            docs = [d for d in docs if d.get(self.filter.field_path) == self.filter.value]
+        return [FakeDoc(d) for d in docs]
 
 
 def test_only_given_case_sorted_by_slice_index(tmp_path):
@@ -88,3 +96,12 @@ def test_firestore_filters_and_sorts():
 
     assert db.collection_name == "images"
     assert [s["image_id"] for s in slices] == ["C001_000", "C001_001"]
+
+
+def test_firestore_queries_only_that_case():
+    # 전체 images를 읽지 않고 DB에서 케이스로 걸러 읽는다
+    db = FakeFirestore([image_doc("C001", 0)])
+
+    list_slices("C001", firestore_client=db)
+
+    assert (db.filter.field_path, db.filter.op_string, db.filter.value) == ("case_id", "==", "C001")

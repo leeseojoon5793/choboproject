@@ -1,25 +1,14 @@
-import json
 from datetime import datetime, timezone
 from pathlib import Path
 
 from modules.case_repository import search_cases
+from modules.json_store import load_json as _load, save_json as _save
 from modules.paths import get_data_dir
 from modules.permissions import can_change_status, can_view
 
 
 def _now_utc_z() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def _load(path: Path) -> dict:
-    if not path.exists():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def list_visible_cases(db, role, uid, local_db_path=None, **filters) -> list[dict]:

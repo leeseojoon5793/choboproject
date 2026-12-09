@@ -1,9 +1,11 @@
-import json
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
+from google.cloud.firestore_v1.base_query import FieldFilter
+
 from modules.case_repository import get_base_data_dir
+from modules.json_store import load_json, save_json
 from modules.permissions import can_edit
 
 COLLECTION = "memos"
@@ -19,17 +21,6 @@ def _local_path(local_db_path) -> Path:
     if local_db_path is not None:
         return Path(local_db_path)
     return get_base_data_dir() / "memos_local.json"
-
-
-def _load_local(path: Path) -> dict:
-    if not path.exists():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _save_local(records: dict, path: Path) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(records, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def add_memo(role, uid, case, content, memo_type="memo", image_id=None,
@@ -63,18 +54,18 @@ def add_memo(role, uid, case, content, memo_type="memo", image_id=None,
         firestore_client.collection(COLLECTION).document(memo_id).set(memo)
     else:
         path = _local_path(local_db_path)
-        records = _load_local(path)
+        records = load_json(path)
         records[memo_id] = memo
-        _save_local(records, path)
+        save_json(path, records)
 
     return {"memo_id": memo_id, **memo}
 
 
 def list_memos(case_id, firestore_client=None, local_db_path=None) -> list[dict]:
     if firestore_client is not None:
-        records = {doc.id: doc.to_dict() for doc in firestore_client.collection(COLLECTION).stream()}
+        query = firestore_client.collection(COLLECTION).where(filter=FieldFilter("case_id", "==", case_id))
+        memos = [{"memo_id": doc.id, **doc.to_dict()} for doc in query.stream()]
     else:
-        records = _load_local(_local_path(local_db_path))
-
-    memos = [{"memo_id": i, **m} for i, m in records.items() if m.get("case_id") == case_id]
+        records = load_json(_local_path(local_db_path))
+        memos = [{"memo_id": i, **m} for i, m in records.items() if m.get("case_id") == case_id]
     return sorted(memos, key=lambda m: m["created_at"], reverse=True)

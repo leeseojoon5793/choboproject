@@ -1,9 +1,9 @@
-import json
-
 import streamlit as st
+from google.cloud.firestore_v1.base_query import FieldFilter
 
 from modules.case_service import list_visible_cases
 from modules.db import get_db_or_none
+from modules.json_store import load_json
 from modules.memo_ui import memo_panel
 from modules.paths import get_data_dir
 from modules.status_ui import status_panel
@@ -13,13 +13,8 @@ from modules.ui import STATUS_LABELS, format_time, status_text, user_label
 def get_status_logs(db, case_id):
     if db is not None:
         try:
-            logs = db.collection("status_logs").stream()
-
-            result = [
-                log.to_dict()
-                for log in logs
-                if log.to_dict().get("case_id") == case_id
-            ]
+            query = db.collection("status_logs").where(filter=FieldFilter("case_id", "==", case_id))
+            result = [log.to_dict() for log in query.stream()]
 
             return sorted(
                 result,
@@ -31,13 +26,8 @@ def get_status_logs(db, case_id):
             st.error(f"변경 이력을 불러오지 못했습니다: {e}")
             return []
 
-    log_path = get_data_dir() / "status_logs_local.json"
-
-    if not log_path.exists():
-        return []
-
     try:
-        logs = json.loads(log_path.read_text(encoding="utf-8"))
+        logs = load_json(get_data_dir() / "status_logs_local.json")
 
         return sorted(
             [
@@ -48,7 +38,7 @@ def get_status_logs(db, case_id):
             reverse=True
         )
 
-    except (json.JSONDecodeError, OSError):
+    except (ValueError, OSError):
         return []
 
 
