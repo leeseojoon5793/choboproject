@@ -262,7 +262,14 @@ def show_cine(
     images: list[np.ndarray],
     fps: int = 10,
     height: int = 500,
+    start: int = 0,
+    max_size: int = 512,
 ) -> None:
     """시네 플레이어를 Streamlit 화면에 표시한다."""
-    html = cine_html(images, fps=fps)
+    html = cine_html(
+        images,
+        fps=fps,
+        start=start,
+        max_size=max_size,
+    )
     components.html(html, height=height, scrolling=False)
