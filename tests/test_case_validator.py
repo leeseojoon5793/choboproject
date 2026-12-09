@@ -1,7 +1,10 @@
 import cv2
 import numpy as np
 import pytest
-from modules.case_validator import validate_case_id, validate_image_file
+from modules.case_repository import register_case
+from modules.case_validator import (
+    MAX_CASE_ID_LENGTH, MAX_TITLE_LENGTH, CaseValidationError, validate_case_id, validate_image_file,
+)
 
 
 def _make_sample_image_bytes(ext: str) -> bytes:
@@ -42,3 +45,18 @@ def test_validate_case_id_duplicate_and_empty():
 
     with pytest.raises(ValueError, match="케이스 ID를 입력"):
         validate_case_id("   ", existing)
+
+
+def test_case_id_length_limit():
+    assert validate_case_id("C" * MAX_CASE_ID_LENGTH) == "C" * MAX_CASE_ID_LENGTH
+    with pytest.raises(CaseValidationError, match=f"{MAX_CASE_ID_LENGTH}자"):
+        validate_case_id("C" * (MAX_CASE_ID_LENGTH + 1))
+
+
+def test_register_case_rejects_long_title_without_saving(tmp_path):
+    with pytest.raises(CaseValidationError, match=f"{MAX_TITLE_LENGTH}자"):
+        register_case("C001", "가" * (MAX_TITLE_LENGTH + 1), "reg-1", data_dir=tmp_path)
+    assert not (tmp_path / "cases_local.json").exists()
+
+    case = register_case("C001", "가" * MAX_TITLE_LENGTH, "reg-1", data_dir=tmp_path)
+    assert len(case["title"]) == MAX_TITLE_LENGTH
