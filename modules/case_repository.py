@@ -6,6 +6,8 @@ from modules.case_validator import (
     validate_image_file,
     validate_spacing_metadata,
 )
+from google.cloud.firestore_v1.base_query import FieldFilter
+
 from modules.json_store import load_json, save_json
 
 DEFAULT_DATA_DIR = Path("data")
@@ -220,10 +222,14 @@ def register_case(
 def list_cases(
     firestore_client=None,
     local_db_path: Path | None = None,
+    created_by: str | None = None,
 ) -> list[dict]:
-    """Firestore 또는 로컬 JSON 저장소에서 전체 케이스 목록을 조회한다."""
+    """Firestore 또는 로컬 JSON 저장소에서 케이스 목록을 조회한다. created_by를 주면 그 사람이 등록한 것만."""
     if firestore_client is not None:
-        docs = firestore_client.collection("cases").stream()
+        query = firestore_client.collection("cases")
+        if created_by:
+            query = query.where(filter=FieldFilter("created_by", "==", created_by))
+        docs = query.stream()
         cases = []
         for doc in docs:
             data = doc.to_dict() if hasattr(doc, "to_dict") else dict(doc)
@@ -251,7 +257,7 @@ def search_cases(
     local_db_path: Path | None = None,
 ) -> list[dict]:
     """키워드(case_id, title) 및 상태·부위·등록자·담당자·미배정 조건으로 케이스를 검색·필터링한다."""
-    cases = list_cases(firestore_client=firestore_client, local_db_path=local_db_path)
+    cases = list_cases(firestore_client=firestore_client, local_db_path=local_db_path, created_by=created_by)
     kw = keyword.strip().lower()
 
     results = []

@@ -12,6 +12,9 @@ def _now_utc_z() -> str:
 
 
 def list_visible_cases(db, role, uid, local_db_path=None, **filters) -> list[dict]:
+    # 등록 담당은 본인 케이스만 볼 수 있으니 DB에서부터 본인 것만 읽는다 (권한 검사는 아래 can_view가 그대로 한다)
+    if role == "register":
+        filters["created_by"] = uid
     cases = search_cases(firestore_client=db, local_db_path=local_db_path, **filters)
     return [c for c in cases if can_view(role, uid, c)]
 
