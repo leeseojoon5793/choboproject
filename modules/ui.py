@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timedelta, timezone
 
 import streamlit as st
@@ -23,6 +24,14 @@ FAKE_USERS = {
     "fake-reviewer": "검토 담당 (개발 모드)",
     "fake-admin": "관리 담당 (개발 모드)",
 }
+
+
+_MARKDOWN_SPECIALS = re.compile(r"([\\`*_{}\[\]()#+\-.!|<>~:$])")
+
+
+def plain_text(value) -> str:
+    """사용자가 입력한 글자를 st.markdown·caption·subheader에 넣을 때, 이미지·링크·색 표시로 해석되지 않게 한다."""
+    return _MARKDOWN_SPECIALS.sub(r"\\\1", str(value))
 
 
 def format_time(value) -> str:
