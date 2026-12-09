@@ -96,8 +96,8 @@ def login_box():
 
 
 def logout():
-    for key in ("uid", "role", "email"):
-        st.session_state.pop(key, None)
+    # 같은 브라우저로 다음 사람이 로그인할 때 검색어·고른 케이스·ROI 같은 화면 상태가 이어지지 않게 전부 비운다
+    st.session_state.clear()
 
 
 def require_login():
