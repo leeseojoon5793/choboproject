@@ -3,7 +3,7 @@ import re
 import streamlit as st
 
 from modules.auth import require_login
-from modules.case_repository import register_case, register_slice
+from modules.case_repository import register_case_series
 from modules.case_validator import CaseValidationError, validate_image_file
 from modules.db import get_db_or_none
 
@@ -78,33 +78,20 @@ if submitted:
             db = get_db_or_none()
 
             try:
-                first_name, first_bytes = prepared_files[0]
-                case_doc = register_case(
+                case_doc = register_case_series(
                     case_id=case_id,
                     title=title,
                     created_by=uid,
-                    file_name=first_name,
-                    file_bytes=first_bytes,
+                    files=prepared_files,
                     manufacturer=FIXED_MANUFACTURER,
                     model=FIXED_MODEL,
                     body_part=FIXED_BODY_PART,
                     slice_thickness_mm=FIXED_SLICE_THICKNESS_MM,
                     pixel_spacing_mm=[float(pixel_row_mm), float(pixel_col_mm)] if is_continuous_series else None,
                     slice_spacing_mm=float(slice_spacing_mm) if is_continuous_series else None,
-                    total_slices=total_slices,
                     window_setting=FIXED_WINDOW_SETTING,
                     firestore_client=db,
                 )
-
-                for idx, (fname, fbytes) in enumerate(prepared_files[1:], start=2):
-                    register_slice(
-                        case_id=case_doc["case_id"],
-                        slice_index=idx,
-                        file_name=fname,
-                        file_bytes=fbytes,
-                        uploaded_by=uid,
-                        firestore_client=db,
-                    )
 
                 st.success(
                     f"케이스 '{case_doc['case_id']}' 등록이 완료되었습니다 (총 {total_slices}장 슬라이스)"
