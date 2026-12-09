@@ -31,6 +31,7 @@ def build_compare_figure(
     line: dict | None = None,
     zranges: tuple | None = None,
     invert: bool = False,
+    value_labels: tuple[str, str] = ("밝기", "밝기"),
 ) -> go.Figure:
     """원본과 결과를 나란히 그린다. 두 칸은 확대·이동이 같이 움직이고, ROI가 있으면 노란 사각형을 그린다.
 
@@ -51,6 +52,7 @@ def build_compare_figure(
             corner_texts=corners[col - 1] if corners is not None else None,
             border=PANEL_BORDERS[col - 1], line=line,
             zrange=zranges[col - 1] if zranges is not None else None, invert=invert,
+            value_label=value_labels[col - 1],
         )
     return _finish(fig, height)
 
@@ -58,13 +60,13 @@ def build_compare_figure(
 def build_single_figure(
     img: np.ndarray, roi: dict | None = None, contour: dict | None = None,
     corners: dict | None = None, label: str = "", border: str = PANEL_BORDERS[0], height: int = 650,
-    line: dict | None = None, zrange: tuple | None = None, invert: bool = False,
+    line: dict | None = None, zrange: tuple | None = None, invert: bool = False, value_label: str = "밝기",
 ) -> go.Figure:
     """영상 한 장을 크게 그린다(1×1). ROI·윤곽선·모서리 글자는 build_compare_figure의 한 칸과 같다."""
     fig = make_subplots(rows=1, cols=1)
     _add_panel(
         fig, 1, img, roi, contour=contour, label=label, corner_texts=corners, border=border, line=line,
-        zrange=zrange, invert=invert,
+        zrange=zrange, invert=invert, value_label=value_label,
     )
     return _finish(fig, height)
 
@@ -72,14 +74,14 @@ def build_single_figure(
 def _add_panel(
     fig: go.Figure, col: int, img: np.ndarray, roi: dict | None,
     contour: dict | None, label: str, corner_texts: dict | None, border: str, line: dict | None = None,
-    zrange: tuple | None = None, invert: bool = False,
+    zrange: tuple | None = None, invert: bool = False, value_label: str = "밝기",
 ) -> None:
     """영상 한 칸: 히트맵, ROI 사각형, 폐 윤곽선, 모서리 글자, 테두리."""
     zmin, zmax = zrange if zrange is not None else (0, 255)
     fig.add_trace(
         go.Heatmap(
             z=img, colorscale=GRAY_INVERTED if invert else GRAY, zmin=zmin, zmax=zmax, showscale=False,
-            hovertemplate="x=%{x}, y=%{y}, 밝기=%{z}<extra></extra>",
+            hovertemplate=f"x=%{{x}}, y=%{{y}}, {value_label}=%{{z}}<extra></extra>",
         ),
         row=1, col=col,
     )

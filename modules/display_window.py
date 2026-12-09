@@ -1,10 +1,12 @@
 """판독 화면의 표시 창(밝기·대비) 계산. Streamlit 없이 돌아간다.
 
 저장된 PNG는 등록할 때 정한 창(window_setting, 기본 폐 창 C -600 / W 1500)으로 HU를 0~255에 옮긴 영상이다.
-화면에서는 HU 기준 창(center, width)을 고르면 그것을 PNG 밝기 범위(zmin, zmax)로 바꿔 그림의 색 범위만 바꾼다.
+화면에는 PNG 밝기를 HU로 되돌린 값을 그리고, HU 기준 창(center, width)을 그림의 색 범위(zmin, zmax)로 쓴다.
 영상 값 자체는 바꾸지 않으므로 필터 처리, ROI 통계, 화질 지표, 저장 결과에는 영향이 없다.
 """
 import math
+
+import numpy as np
 
 DEFAULT_SAVED = {"center": -600, "width": 1500}
 
@@ -41,15 +43,22 @@ def preset_window(preset: str, saved: dict) -> dict:
     return {"center": spec["center"], "width": spec["width"]}
 
 
-def gray_range(center: float, width: float, saved: dict) -> tuple[float, float]:
-    """HU 창을 PNG 밝기(0~255) 범위 (zmin, zmax)로 바꾼다. 0~255 밖으로 나가도 그대로 둔다(그 밖은 검정·흰색)."""
+def to_hu(img, saved: dict):
+    """PNG 밝기(0~255)를 저장 창으로 되돌린 HU 정수 배열. 화면 표시·마우스 값 확인용이고 계산에는 쓰지 않는다."""
+    low = saved["center"] - saved["width"] / 2
+    return np.rint(img.astype(np.float32) * (saved["width"] / 255) + low).astype(np.int16)
+
+
+def mean_hu(mean_gray: float, saved: dict) -> float:
+    """PNG 밝기 평균을 HU 평균으로 (밝기와 HU는 1차 관계라 평균도 그대로 옮겨진다)."""
+    return mean_gray * saved["width"] / 255 + saved["center"] - saved["width"] / 2
+
+
+def hu_range(center: float, width: float) -> tuple[float, float]:
+    """HU 창 (중심, 너비)를 화면 색 범위 (zmin, zmax)로."""
     if width <= 0:
         raise ValueError("창 너비는 0보다 커야 합니다.")
-    low = saved["center"] - saved["width"] / 2
-    scale = 255 / saved["width"]
-    zmin = (center - width / 2 - low) * scale
-    zmax = (center + width / 2 - low) * scale
-    return zmin, zmax
+    return center - width / 2, center + width / 2
 
 
 def stored_hu_range(saved: dict) -> tuple[float, float]:

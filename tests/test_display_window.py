@@ -1,7 +1,9 @@
+import numpy as np
 import pytest
 
 from modules.display_window import (
-    DEFAULT_SAVED, gray_range, is_saved_window, preset_window, saved_window, stored_hu_range, window_text,
+    DEFAULT_SAVED, hu_range, is_saved_window, mean_hu, preset_window, saved_window, stored_hu_range, to_hu,
+    window_text,
 )
 
 LUNG = {"center": -600, "width": 1500}
@@ -14,32 +16,39 @@ def test_saved_window_reads_case_or_falls_back():
         assert saved_window(case) == DEFAULT_SAVED
 
 
-def test_saved_preset_is_full_png_range():
+def test_to_hu_maps_png_range_back_to_saved_window():
+    img = np.array([[0, 255], [128, 64]], dtype=np.uint8)
+    hu = to_hu(img, LUNG)
+    assert hu.dtype == np.int16
+    assert hu[0, 0] == -1350 and hu[0, 1] == 150
+    assert hu[1, 0] == round(128 / 255 * 1500 - 1350)
+    assert img.dtype == np.uint8 and img[0, 1] == 255  # 원본은 그대로
+
+
+def test_saved_preset_covers_whole_png():
     w = preset_window("saved", LUNG)
-    assert gray_range(w["center"], w["width"], LUNG) == pytest.approx((0, 255))
+    assert hu_range(w["center"], w["width"]) == stored_hu_range(LUNG) == (-1350, 150)
     assert is_saved_window(w["center"], w["width"], LUNG)
 
 
-def test_mediastinum_maps_into_upper_gray_values():
-    w = preset_window("mediastinum", LUNG)
-    zmin, zmax = gray_range(w["center"], w["width"], LUNG)
-    # 폐 창(-1350~150 HU)으로 저장한 PNG에서 -160 HU는 약 202, 240 HU는 255를 넘는다
-    assert zmin == pytest.approx((-160 + 1350) / 1500 * 255)
-    assert zmax > 255
+def test_presets_and_narrow_window():
+    assert hu_range(**preset_window("mediastinum", LUNG)) == (-160, 240)
+    assert hu_range(**preset_window("bone", LUNG)) == (-500, 1300)
+    zmin, zmax = hu_range(-600, 750)
+    assert zmax - zmin == 750
 
 
-def test_narrow_window_increases_contrast():
-    zmin, zmax = gray_range(-600, 750, LUNG)
-    assert zmax - zmin == pytest.approx(127.5)
+def test_mean_hu_matches_converted_pixels():
+    img = np.array([[10, 20], [30, 250]], dtype=np.uint8)
+    assert mean_hu(float(img.mean()), LUNG) == pytest.approx(float(img.astype(float).mean() * 1500 / 255 - 1350))
 
 
 def test_bad_inputs():
     with pytest.raises(ValueError):
         preset_window("brain", LUNG)
     with pytest.raises(ValueError):
-        gray_range(0, 0, LUNG)
+        hu_range(0, 0)
 
 
-def test_texts_and_ranges():
+def test_window_text():
     assert window_text(-600, 1500) == "W 1500 / C -600"
-    assert stored_hu_range(LUNG) == (-1350, 150)

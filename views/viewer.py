@@ -220,7 +220,7 @@ with right.expander("밝기·대비 (W/L)"):
 win_center = st.session_state[WIN_CENTER_KEY]
 win_width = st.session_state[WIN_WIDTH_KEY]
 win_invert = st.session_state.get(WIN_INVERT_KEY, False)
-display_range = dw.gray_range(win_center, win_width, saved_win)
+display_range = dw.hu_range(win_center, win_width)
 
 # ---------- 왼쪽: 영상 → 슬라이스 이동 → 시네 → 상태 표시줄 순서로 자리 잡기 ----------
 image_box = left.container()
@@ -577,19 +577,23 @@ with cine_box:
         except (OSError, ValueError) as e:
             st.warning(f"시네 플레이어를 불러올 수 없습니다: {e}")
 
-# 이진화 결과(0/255)는 창을 바꾸면 흰·검 두 값이 같이 사라질 수 있어 결과 칸에는 적용하지 않는다
+# 화면에는 HU로 되돌린 값을 그려서 마우스를 올리면 HU가 보이고, 창도 HU 그대로 쓴다 (계산은 모두 PNG 값으로 한다)
+# 이진화 결과(0/255)는 HU가 아니고 창을 바꾸면 흰·검 두 값이 같이 사라질 수 있어 결과 칸은 그대로 둔다
+shown_images = (dw.to_hu(original, saved_win), dw.to_hu(processed, saved_win) if measurable else processed)
 zranges = (display_range, display_range if measurable else None)
+value_labels = ("HU", "HU" if measurable else "값")
 if layout == "compare":
     fig = build_compare_figure(
-        original, processed, roi if roi_ok else None, contours=contours, corners=corners, height=fig_height,
-        line=line, zranges=zranges, invert=win_invert,
+        *shown_images, roi if roi_ok else None, contours=contours, corners=corners, height=fig_height,
+        line=line, zranges=zranges, invert=win_invert, value_labels=value_labels,
     )
 else:
     col = 0 if layout == "original" else 1
     fig = build_single_figure(
-        (original, processed)[col], roi if roi_ok else None,
+        shown_images[col], roi if roi_ok else None,
         contour=contours[col] if contours else None, corners=corners[col],
         border=PANEL_BORDERS[col], height=fig_height, line=line, zrange=zranges[col], invert=win_invert,
+        value_label=value_labels[col],
     )
 fig.update_layout(dragmode="lasso" if tool == "length" else "select")
 image_box.plotly_chart(
@@ -601,7 +605,8 @@ image_box.plotly_chart(
 status = []
 if roi_ok:
     status.append(
-        f"ROI {roi['w']}×{roi['h']} ({roi['x']}, {roi['y']}) · 평균 {before['mean']:.1f} → {after['mean']:.1f} · "
+        f"ROI {roi['w']}×{roi['h']} ({roi['x']}, {roi['y']}) · 평균 {before['mean']:.1f} → {after['mean']:.1f} "
+        f"({dw.mean_hu(before['mean'], saved_win):.0f} → {dw.mean_hu(after['mean'], saved_win):.0f} HU) · "
         f"표준편차 {before['std']:.1f} → {after['std']:.1f}"
     )
 if length_text:
