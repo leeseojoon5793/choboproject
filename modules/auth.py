@@ -1,3 +1,5 @@
+import os
+
 import streamlit as st
 
 from modules import firebase_client
@@ -8,18 +10,28 @@ ROLE_COLORS = {"register": "blue", "reviewer": "green", "admin": "violet"}
 APP_NAME = "흉부 CT 검토 시스템"
 APP_DESC = "저선량 흉부 CT 영상 등록 · 검토 · 화질 개선"
 DEV_MODE_WARNING = (
-    "개발 모드로 실행 중입니다. 비밀번호 없이 누구나 어떤 역할로든 로그인할 수 있습니다. "
-    "실제 서버라면 .streamlit/secrets.toml 설정을 확인하세요."
+    "개발 모드(CHOBO_DEV_LOGIN=1)로 실행 중입니다. 비밀번호 없이 누구나 어떤 역할로든 로그인할 수 있습니다. "
+    "실제 서버라면 이 환경변수를 끄고 .streamlit/secrets.toml 설정을 확인하세요."
 )
 NOTICE = "교육·연구용 프로토타입입니다. 진단 목적으로 사용할 수 없으며 공개 데이터셋(TCIA LDCT)만 다룹니다."
+# 이 환경변수를 1로 켰을 때만 개발 모드(비밀번호 없는 가짜 로그인)를 허용한다
+DEV_LOGIN_ENV = "CHOBO_DEV_LOGIN"
+NO_SETTINGS_MESSAGE = (
+    "로그인 설정이 없습니다. 서버라면 .streamlit/secrets.toml에 Firebase 설정을 넣고, "
+    f"팀원 PC에서 개발 모드로 쓰려면 환경변수 {DEV_LOGIN_ENV}=1을 켜고 실행하세요."
+)
 
 
 def _firebase_settings():
-    # secrets.toml이 없는 팀원 PC에서는 가짜 로그인으로 동작
     try:
         return st.secrets["firebase_api_key"], st.secrets["service_account_path"]
     except (FileNotFoundError, KeyError):
         return None
+
+
+def _dev_login_enabled() -> bool:
+    # secrets.toml이 빠진 채 서버가 배포돼도 비밀번호 없는 로그인이 저절로 열리지 않게, 명시적으로 켰을 때만 허용
+    return os.environ.get(DEV_LOGIN_ENV) == "1"
 
 
 def _fake_login():
@@ -68,10 +80,12 @@ def _login_screen():
             st.subheader(APP_NAME)
             st.caption(APP_DESC)
             settings = _firebase_settings()
-            if settings is None:
+            if settings is not None:
+                _firebase_login(*settings)
+            elif _dev_login_enabled():
                 _fake_login()
             else:
-                _firebase_login(*settings)
+                st.error(NO_SETTINGS_MESSAGE, icon=":material/lock:")
         st.caption(NOTICE)
 
 
@@ -93,6 +107,9 @@ def _user_card():
                 st.caption(NOTICE)  
 
 def login_box():
+    if "uid" in st.session_state and _firebase_settings() is None and not _dev_login_enabled():
+        # 개발 모드가 꺼졌는데 남아 있는 가짜 로그인은 끊는다
+        logout()
     if "uid" in st.session_state:
         _user_card()
         if _firebase_settings() is None:
