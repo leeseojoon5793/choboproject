@@ -27,7 +27,8 @@ def compare(dicom_paths, png_paths, center=DEFAULT_WINDOW["center"], width=DEFAU
     slices = [(Path(p), read_dicom(p)) for p in dicom_paths]
     pngs = sorted(Path(p) for p in png_paths)
     if by_order:
-        slices.sort(key=lambda item: (item[1].z_mm is None, item[1].z_mm, item[1].instance_number or 0))
+        # 예전 PNG 변환(prepare_ct_series.py)과 같은 순서: InstanceNumber 순 (실제 CT는 1번이 머리 쪽)
+        slices.sort(key=lambda item: (item[1].instance_number is None, item[1].instance_number or 0))
         pairs = list(zip(pngs, slices))
         unmatched = pngs[len(slices):]
     else:

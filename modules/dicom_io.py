@@ -283,7 +283,7 @@ def load_image(source, window: dict | None = None) -> np.ndarray:
 # ---------- 시리즈 ----------
 
 def read_series(sources: Iterable) -> CtSeries:
-    """여러 장을 읽어 몸 길이 방향 위치(z) 순서로 쌓는다. z가 없으면 InstanceNumber, 그것도 없으면 받은 순서.
+    """여러 장을 읽어 머리 쪽부터(z가 큰 쪽부터) 쌓는다. z가 없으면 InstanceNumber, 그것도 없으면 받은 순서.
 
     장마다 영상 크기가 다르면 DicomError. 슬라이스 간격은 위치 차이의 중앙값(없으면 SliceThickness).
     """
@@ -295,7 +295,7 @@ def read_series(sources: Iterable) -> CtSeries:
         raise DicomError("시리즈 안에 영상 크기가 다른 슬라이스가 있습니다.")
 
     if all(s.z_mm is not None for s in slices):
-        ordered = sorted(slices, key=lambda s: s.z_mm)
+        ordered = sorted(slices, key=lambda s: -s.z_mm)  # 머리 쪽(z가 큰 쪽)부터
     elif all(s.instance_number is not None for s in slices):
         ordered = sorted(slices, key=lambda s: s.instance_number)
     else:
