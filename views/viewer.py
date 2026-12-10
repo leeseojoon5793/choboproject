@@ -5,10 +5,9 @@ import time
 import numpy as np
 import pandas as pd
 import streamlit as st
-from PIL import Image
 
 from algorithms.auto_roi import find_flat_roi
-from algorithms.lung_seg import ai_available, load_volume_mask, segment_lungs
+from algorithms.lung_seg import ai_available, load_volume_mask, segment_lungs, segment_lungs_hu
 from algorithms.otsu import otsu_value
 from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
 from modules.auth import require_login
@@ -24,7 +23,8 @@ from modules.lung_overlay import (
     lung_contours,
     lung_volumes_l,
 )
-from modules.paths import data_path
+from modules.dicom_io import apply_window
+from modules.image_source import load_slice_hu, load_volume as load_volume_dicom, slice_info, slice_info_text
 from modules.permissions import can_edit
 from modules.plane_view import (
     LAYOUTS, available_planes, case_spacing, compact_corners, fit_roi, layout_height, mask_slice, position_text,
@@ -43,7 +43,7 @@ from modules.slice_repository import list_slices
 from modules.ui import format_time, status_text, user_label
 from modules.measure import line_from_lasso, line_length, pixel_mm
 from modules.viewer_figure import PANEL_BORDERS, build_compare_figure, build_single_figure, roi_from_box
-from modules.volume import PLANE_LABELS, plane_size, reslice, stack_slices
+from modules.volume import PLANE_LABELS, plane_size, reslice
 
 FIGURE_KEY = "viewer_figure"
 TOOLS = {"roi": "ROI 선택", "length": "길이 측정"}
@@ -55,34 +55,53 @@ ROI_KEYS = ("x", "y", "w", "h")
 
 
 @st.cache_data(show_spinner=False, max_entries=32)
-def run_lung_seg(img: np.ndarray) -> tuple[np.ndarray, float]:
-    """같은 영상은 다시 계산하지 않도록 결과와 처음 잰 추론 시간(초)을 캐시한다."""
+def run_lung_seg(img: np.ndarray, center: float, width: float) -> tuple[np.ndarray, float]:
+    """창을 적용한 8비트 영상(필터 결과) 분할. 같은 영상은 다시 계산하지 않도록 결과와 처음 잰 추론 시간(초)을 캐시한다."""
     start = time.perf_counter()
-    mask = segment_lungs(img)
+    mask = segment_lungs(img, center, width)
     return mask, time.perf_counter() - start
 
 
+@st.cache_data(show_spinner=False, max_entries=32)
+def run_lung_seg_hu(hu: np.ndarray) -> tuple[np.ndarray, float]:
+    """원본 분할: DICOM HU를 창에 자르지 않고 그대로 모델에 넣는다."""
+    start = time.perf_counter()
+    mask = segment_lungs_hu(hu)
+    return mask, time.perf_counter() - start
+
+
+@st.cache_data(show_spinner=False, max_entries=32)
+def load_hu(file_path: str) -> np.ndarray:
+    """횡단면 한 장의 HU (DICOM)."""
+    return load_slice_hu(file_path)
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def load_info(file_path: str) -> dict:
+    """슬라이스 촬영 정보 (헤더만 읽음)."""
+    return slice_info(file_path)
+
+
 @st.cache_data(show_spinner=False, max_entries=4)
-def load_volume(file_paths: tuple[str, ...]) -> np.ndarray:
-    """관상·시상면용: 횡단면 PNG를 번호 순서대로 3차원으로 쌓는다."""
-    return stack_slices([np.array(Image.open(data_path(p)).convert("L")) for p in file_paths])
+def load_volume(file_paths: tuple[str, ...], center: float, width: float) -> np.ndarray:
+    """관상·시상면용: 횡단면 DICOM을 번호 순서대로 쌓아 케이스 창으로 바꾼 8비트 볼륨."""
+    return load_volume_dicom(file_paths, {"center": center, "width": width})
 
 
 @st.cache_data(show_spinner=False, max_entries=4)
 def load_cine_frames(
     file_paths: tuple[str, ...],
     plane: str,
+    center: float,
+    width: float,
     pixel_spacing: tuple[float, ...] = (),
     slice_spacing: float = 0.0,
 ) -> list[np.ndarray]:
     """시네 재생용 원본 프레임을 생성하고 캐시한다."""
     if plane == "axial":
-        return [
-            np.array(Image.open(data_path(path)).convert("L"), dtype=np.uint8)
-            for path in file_paths
-        ]
+        return [apply_window(load_hu(path), center, width) for path in file_paths]
 
-    volume = load_volume(file_paths)
+    volume = load_volume(file_paths, center, width)
     spacing_info = {
         "pixel": list(pixel_spacing),
         "slice": slice_spacing,
@@ -219,7 +238,10 @@ with right.expander("밝기·대비 (W/L)"):
     st.checkbox("흑백 반전", key=WIN_INVERT_KEY)
     st.caption("단축키: 1 저장 창 · 2 폐 · 3 종격동 · 4 뼈 · ↑/↓ 이전·다음 슬라이스 · Home/End 처음·끝")
     stored_low, stored_high = dw.stored_hu_range(saved_win)
-    st.caption(f"저장된 영상은 {stored_low:.0f}~{stored_high:.0f} HU만 담고 있어, 그 밖은 흰색·검은색으로만 보입니다.")
+    st.caption(
+        "횡단면 원본은 DICOM의 HU를 그대로 그려 어떤 창이든 제대로 보입니다. "
+        f"필터 결과와 관상·시상면은 저장 창({stored_low:.0f}~{stored_high:.0f} HU)으로 계산해서 그 밖은 흰색·검은색으로만 보입니다."
+    )
 win_center = st.session_state[WIN_CENTER_KEY]
 win_width = st.session_state[WIN_WIDTH_KEY]
 win_invert = st.session_state.get(WIN_INVERT_KEY, False)
@@ -236,7 +258,7 @@ if axial:
 else:
     try:
         with st.spinner("시리즈를 불러오는 중입니다..."):
-            volume = load_volume(tuple(s["file_path"] for s in slices))
+            volume = load_volume(tuple(s["file_path"] for s in slices), saved_win["center"], saved_win["width"])
     except (OSError, ValueError) as e:
         st.error(f"시리즈를 불러올 수 없습니다: {e}")
         st.stop()
@@ -275,11 +297,14 @@ if axial:
     current = slices[index]
     image_id = current["image_id"]
     try:
-        original = np.array(Image.open(data_path(current["file_path"])).convert("L"))
+        original_hu = load_hu(current["file_path"])
     except (OSError, ValueError) as e:
         st.error(f"영상을 열 수 없습니다: {e}")
         st.stop()
+    # 필터·ROI·측정은 케이스 창으로 바꾼 8비트 영상을 그대로 쓴다 (예전 PNG와 같은 배열)
+    original = apply_window(original_hu, saved_win["center"], saved_win["width"])
 else:
+    original_hu = None
     # 관상·시상면은 횡단면을 쌓아 다시 만든 화면이라 슬라이스 하나(image_id)에 묶이지 않는다
     image_id = None
     original = reslice(volume, plane, index, spacing)
@@ -356,8 +381,8 @@ if show_ai and not axial:
 elif show_ai:
     try:
         with st.spinner("AI가 폐 영역을 찾는 중입니다..."):
-            mask_before, sec_before = run_lung_seg(original)
-            mask_after, sec_after = run_lung_seg(processed)
+            mask_before, sec_before = run_lung_seg_hu(original_hu)
+            mask_after, sec_after = run_lung_seg(processed, saved_win["center"], saved_win["width"])
 
     except Exception:
         status_box.warning("AI 분할을 실행하지 못했습니다. 잠시 후 다시 시도해 주세요.")
@@ -539,7 +564,7 @@ corners = (
     {
         "tl": html.escape(case["case_id"]) if compact else (
             f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
-            f"{html.escape(str(case.get('body_part', '-')))} · {case.get('slice_thickness_mm', '-')} mm"
+            f"{html.escape(str(case.get('body_part', '-')))} · {case.get('slice_thickness_mm') or '-'} mm"
         ),
         "tr": f"{slice_text}<br>원본",
         "bl": ai_legend(areas[0], ai_title, ai_unit) if areas and not compact else f"{width}×{height}",
@@ -576,6 +601,8 @@ with cine_box:
                 frames = load_cine_frames(
                     file_paths,
                     plane,
+                    saved_win["center"],
+                    saved_win["width"],
                     pixel_spacing,
                     slice_spacing,
                 )
@@ -595,7 +622,9 @@ with cine_box:
 
 # 화면에는 HU로 되돌린 값을 그려서 마우스를 올리면 HU가 보이고, 창도 HU 그대로 쓴다 (계산은 모두 PNG 값으로 한다)
 # 이진화 결과(0/255)는 HU가 아니고 창을 바꾸면 흰·검 두 값이 같이 사라질 수 있어 결과 칸은 그대로 둔다
-shown_images = (dw.to_hu(original, saved_win), dw.to_hu(processed, saved_win) if measurable else processed)
+# 횡단면 원본은 DICOM의 진짜 HU를 그린다: 뼈 창 등으로 바꿔도 저장 창 밖의 값이 잘리지 않고 보인다
+shown_original = np.rint(original_hu).astype(np.int16) if original_hu is not None else dw.to_hu(original, saved_win)
+shown_images = (shown_original, dw.to_hu(processed, saved_win) if measurable else processed)
 zranges = (display_range, display_range if measurable else None)
 value_labels = ("HU", "HU" if measurable else "값")
 if layout == "compare":
@@ -631,6 +660,12 @@ if compact and areas:
     status.append(ai_status_text(areas[0], ai_title, ai_unit))
 if ai_seconds:
     status.append(f"AI 추론 {ai_seconds[0]:.2f}s / {ai_seconds[1]:.2f}s")
+if axial:
+    # DICOM 헤더의 촬영 정보: 장비, 두께, 픽셀 간격, 위치
+    try:
+        status.insert(0, slice_info_text(load_info(current["file_path"])))
+    except (OSError, ValueError):
+        pass
 if status:
     status_box.caption("  |  ".join(status))
 
@@ -666,6 +701,7 @@ with right:
                 save_processed_result(
                     role, uid, case, image_id, key, ALGORITHMS[key]["version"],
                     params, roi if measurable else None, processed, metrics, firestore_client=db,
+                    source_file=current["file_path"],
                 )
             except Exception as e:
                 st.error(f"저장하지 못했습니다: {e}")

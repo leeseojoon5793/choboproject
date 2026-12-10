@@ -46,7 +46,7 @@ def test_segment_volume_rejects_invalid_input():
         segment_volume(np.zeros((8, 8), dtype=np.uint8))
 
     with pytest.raises(ValueError):
-        segment_volume(np.zeros((2, 8, 8), dtype=np.float32))
+        segment_volume(np.zeros((2, 8, 8), dtype=np.int64))
 
     with pytest.raises(ValueError):
         segment_volume(np.zeros((0, 8, 8), dtype=np.uint8))
@@ -131,3 +131,20 @@ def test_save_volume_mask_rejects_invalid_case_id():
 
     with pytest.raises(ValueError):
         save_volume_mask("", mask)
+
+def test_segment_volume_takes_hu_directly(monkeypatch):
+    seen = {}
+
+    class FakeModel:
+        def apply(self, volume):
+            seen["min"], seen["max"] = float(volume.min()), float(volume.max())
+            return np.ones(volume.shape, dtype=np.uint8)
+
+    monkeypatch.setattr("algorithms.lung_seg._load_model", lambda: FakeModel())
+    hu = np.full((2, 8, 8), -2000.0, dtype=np.float32)
+    hu[0, 0, 0] = 3000.0
+    segment_volume(hu)
+    # 창에 잘리지 않은 HU가 그대로 모델에 들어간다
+    assert seen == {"min": -2000.0, "max": 3000.0}
+    with pytest.raises(ValueError, match="NaN"):
+        segment_volume(np.full((2, 8, 8), np.nan, dtype=np.float32))

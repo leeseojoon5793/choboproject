@@ -12,7 +12,7 @@
 | 기능 | 설명 |
 |---|---|
 | 로그인·역할 | Firebase 이메일 로그인, 역할(등록 담당·검토 담당·관리 담당)별 권한 |
-| 케이스 등록·검색 | 저선량 CT 슬라이스(PNG) 업로드, 제목·상태·담당자 조건 검색 |
+| 케이스 등록·검색 | 저선량 CT DICOM 시리즈 업로드(촬영 정보 자동 입력·위치순 정렬·익명화), 제목·상태·담당자 조건 검색 |
 | 검토 워크리스트 | 케이스 표, 상태별 개수, 검색·상태·담당 필터, 선택한 케이스의 상세·상태 변경·메모·이력 |
 | 상태 관리 | 접수 → 배정 → 검토 중 → 완료/재검토 요청, 변경 이력(`status_logs`) 기록 |
 | 영상 판독 | 원본·결과 나란히 비교, 영상 모서리 정보 표시, 마우스로 ROI 지정, 처리 결과 저장과 처리 이력 |
@@ -80,7 +80,8 @@
 - 라이선스: 흉부·간(복부) 영상은 CC BY 4.0. 두부 영상은 NIH 통제 접근 대상이라 사용하지 않습니다.
 - 사용 범위: 흉부 케이스 C002·C004·C012. 장비는 Siemens SOMATOM Definition Flash(C002)와 SOMATOM Definition AS+(C004·C012), 두께 1.5 mm, 커널 B50f입니다. 흉부 저선량 영상은 일반 선량의 10% 수준입니다.
 - C001은 TCIA에 저선량 영상이 없어(투영 원자료만 있음) 사용하지 않습니다.
-- 전처리: DICOM → CT 값 변환(RescaleSlope·RescaleIntercept) → 창 설정(center -600, width 1500) → 8비트 PNG 512×512
+- 앱은 DICOM만 저장·사용합니다. 모든 영상 읽기·쓰기는 `modules/dicom_io.py` 하나를 거칩니다 ([사용 안내](docs/dicom_io.md)).
+- 처리: DICOM → CT 값(HU) 변환(RescaleSlope·RescaleIntercept) → 메모리에서 창 설정(center -600, width 1500) → 8비트 영상. 창 계산식이 예전 PNG 변환과 같아 필터·지표 실험 수치가 그대로입니다.
 - 원본 DICOM과 변환 영상은 용량 때문에 레포에 올리지 않습니다(`.gitignore`의 `raw_dicom/`, `processed_ct/`, `data/`).
 - 일반 선량 영상은 실험(PSNR·Otsu·화질 지표·AI 분할 일치도)에서만 사용하고, 앱 DB에는 저장하지 않습니다.
 
@@ -108,9 +109,9 @@ Moen, T. R., Chen, B., Holmes, D. R., III, Duan, X., Yu, Z., Yu, L., Leng, S., F
 | 모델 | lungmask U-net(R231), 사전학습 모델 (직접 학습하지 않음) |
 | 출처 | Hofmanninger, J. 외 (2020). Automatic lung segmentation in routine imaging is primarily a data diversity problem, not a methodology problem. *European Radiology Experimental* 4, 50. https://doi.org/10.1186/s41747-020-00173-2 |
 | 코드·라이선스 | https://github.com/JoHof/lungmask (Apache-2.0) |
-| 입력 | 8비트 PNG를 창 설정(center -600, width 1500) 기준으로 HU 값으로 되돌려 넣음 |
+| 입력 | 원본은 DICOM의 HU를 창에 자르지 않고 그대로 넣음. 필터 결과(8비트)는 케이스 창 기준으로 HU로 되돌려 넣음 |
 | 출력 | 픽셀마다 0 배경, 1 오른쪽 폐, 2 왼쪽 폐 (영상에서는 오른쪽 폐가 왼쪽에 보임) |
-| 코드 위치 | `algorithms/lung_seg.py` (`segment_lungs`, `mask_agreement`, `ai_available`) |
+| 코드 위치 | `algorithms/lung_seg.py` (`segment_lungs_hu`, `segment_lungs`, `segment_volume`, `mask_agreement`) · 3차원 마스크: `uv run python -m scripts.build_lung_mask --case C002` |
 
 - 첫 실행 때 모델 가중치(약 119MB)를 내려받아 사용자 폴더(`.cache/torch`)에 저장합니다. 이후에는 다시 받지 않습니다.
 - CPU만으로 장당 약 0.5~0.8초 걸립니다. 서버를 재시작한 뒤 처음 한 번은 모델을 불러오느라 몇 초 더 걸립니다.
@@ -227,13 +228,13 @@ AI 관련 테스트는 실제 모델 대신 가짜 모델을 끼워서 입출력
 
 ## 실험
 
-일반 선량 영상과 짝지은 저선량 영상으로 필터를 비교합니다. 영상은 `data/` 아래에 두고 레포에 올리지 않습니다. 레포 폴더에서 실행합니다.
+일반 선량 영상과 짝지은 저선량 DICOM으로 필터를 비교합니다. 짝 파일은 `uv run python -m scripts.prepare_dicom_pairs --low-dir <저선량> --full-dir <일반 선량> --out data/demo_dicom --case C002 --instances <번호...>`로 만듭니다. 영상은 `data/` 아래에 두고 레포에 올리지 않습니다. 레포 폴더에서 실행합니다.
 
 | 실험 | 실행 |
 |---|---|
-| PSNR 비교 | `uv run python -m experiments.psnr_filters data/demo_pngs` |
-| Otsu 이진화 비교 (Dice·다른 픽셀·덩어리 수) | `uv run python -m experiments.otsu_filters data/demo_pngs` |
-| 화질 지표 (잡음 감소율·경계 보존율) | `uv run python -m experiments.quality_filters data/demo_pngs experiments/quality_rois.json` |
+| PSNR 비교 | `uv run python -m experiments.psnr_filters data/demo_dicom` |
+| Otsu 이진화 비교 (Dice·다른 픽셀·덩어리 수) | `uv run python -m experiments.otsu_filters data/demo_dicom` |
+| 화질 지표 (잡음 감소율·경계 보존율) | `uv run python -m experiments.quality_filters data/demo_dicom experiments/quality_rois.json` |
 
 ## 서버 배포
 

@@ -1,14 +1,10 @@
 import json
-import cv2
-import numpy as np
 from modules.case_repository import register_case, search_cases
+from modules.dicom_fake import make_slice_bytes
 
 
 def _make_png_bytes() -> bytes:
-    img = np.full((64, 64), 120, dtype=np.uint8)
-    ok, encoded = cv2.imencode(".png", img)
-    assert ok
-    return encoded.tobytes()
+    return make_slice_bytes(size=64)
 
 
 def _seed_cases(tmp_path):
@@ -21,7 +17,7 @@ def _seed_cases(tmp_path):
         case_id="C001",
         title="Siemens Chest Low Dose",
         created_by="register-user-1",
-        file_name="001.png",
+        file_name="001.dcm",
         file_bytes=png_bytes,
         assignee="",
         image_dir=img_dir,
@@ -33,7 +29,7 @@ def _seed_cases(tmp_path):
         case_id="C002",
         title="GE Lung Screening",
         created_by="register-user-2",
-        file_name="002.png",
+        file_name="002.dcm",
         file_bytes=png_bytes,
         assignee="reviewer-user-1",
         image_dir=img_dir,

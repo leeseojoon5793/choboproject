@@ -28,7 +28,19 @@ DICOM 파일 ──read_dicom──▶ HU (float32) ──apply_window──▶ 
 | `dataset_from_hu(hu, case_id=..., ...)` | HU 배열로 CT DICOM 만들기 (`derived=True`면 처리 결과 표시) |
 | `to_bytes(ds)` | 표준 DICOM 파일 bytes |
 
-## 담당별 사용 예
+## 앱에 반영된 곳
+
+| 화면·기능 | 코드 |
+|---|---|
+| 등록: .dcm 업로드·검증·익명화, 장비·두께·간격 자동 입력, 위치순 번호 | `modules/case_validator.py` (`read_ct_upload`), `modules/case_repository.py` (`register_case_series`) |
+| 판독·추천 화면 읽기, 촬영 정보 표시 | `modules/image_source.py`, `views/viewer.py`, `modules/recommendation_ui.py` |
+| 처리 결과 DICOM 저장 (원본 검사·위치 이어받음) | `modules/result_image.py` |
+| AI: 원본 HU 바로 입력, 3차원 마스크 다시 만들기 | `algorithms/lung_seg.py`, `scripts/build_lung_mask.py` |
+| 실험 스크립트 DICOM 입력, 실험용 짝 만들기 | `experiments/*.py`, `scripts/prepare_dicom_pairs.py` |
+
+예전 PNG로 등록된 케이스는 화면에서 "원본 DICOM으로 다시 등록해 주세요"가 나옵니다.
+
+## 직접 쓸 때 예시
 
 ### 초원: 등록 업로드·검증, 처리 결과 DICOM 저장
 

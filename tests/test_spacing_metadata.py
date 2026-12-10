@@ -1,15 +1,13 @@
-from io import BytesIO
-from PIL import Image
+import numpy as np
 import pytest
 
 from modules.case_repository import register_case
 from modules.case_validator import CaseValidationError, validate_spacing_metadata
+from modules.dicom_fake import make_slice_bytes
 
 
 def _sample_png_bytes(width: int = 128, height: int = 128) -> bytes:
-    buf = BytesIO()
-    Image.new("L", (width, height), color=100).save(buf, format="PNG")
-    return buf.getvalue()
+    return make_slice_bytes(hu=np.full((height, width), -600.0))
 
 
 def test_validate_spacing_metadata_valid():
@@ -48,7 +46,7 @@ def test_register_case_persists_spacing_fields(tmp_path):
         case_id="C002_3D_TEST",
         title="C002 연속 슬라이스 테스트",
         created_by="register-user",
-        file_name="slice_017.png",
+        file_name="slice_017.dcm",
         file_bytes=_sample_png_bytes(),
         pixel_spacing_mm=[0.7422, 0.7422],
         slice_spacing_mm=3.0,
@@ -64,7 +62,7 @@ def test_register_case_none_spacing_backward_compatible(tmp_path):
         case_id="C002_LEGACY_TEST",
         title="간격 미입력 일반 케이스 테스트",
         created_by="register-user",
-        file_name="slice_001.png",
+        file_name="slice_001.dcm",
         file_bytes=_sample_png_bytes(),
         data_dir=tmp_path,
     )

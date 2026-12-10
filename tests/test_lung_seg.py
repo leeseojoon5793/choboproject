@@ -2,7 +2,7 @@ import numpy as np
 import pytest
 
 import algorithms.lung_seg as lung_seg
-from algorithms.lung_seg import ai_available, mask_agreement, png_to_hu, segment_lungs
+from algorithms.lung_seg import ai_available, mask_agreement, png_to_hu, segment_lungs, segment_lungs_hu
 
 
 def test_png_to_hu_window_ends():
@@ -62,3 +62,31 @@ def test_mask_agreement_empty_and_shape():
 def test_ai_available_false_without_lungmask(monkeypatch):
     monkeypatch.setattr(lung_seg.importlib.util, "find_spec", lambda name: None)
     assert ai_available() is False
+
+def test_segment_lungs_hu_passes_raw_hu(monkeypatch):
+    seen = {}
+
+    class FakeModel:
+        def apply(self, volume):
+            seen["shape"], seen["max"] = volume.shape, float(volume.max())
+            return np.zeros(volume.shape, np.uint8)
+
+    monkeypatch.setattr("algorithms.lung_seg._load_model", lambda: FakeModel())
+    hu = np.full((8, 8), 1200, dtype=np.int16)  # 폐 창(최대 150 HU)으로는 잘리는 값
+    assert segment_lungs_hu(hu).shape == (8, 8)
+    assert seen == {"shape": (1, 8, 8), "max": 1200.0}
+    with pytest.raises(ValueError):
+        segment_lungs_hu(np.zeros((8, 8), np.uint8))  # 8비트는 segment_lungs로
+
+
+def test_segment_lungs_uses_given_window(monkeypatch):
+    seen = {}
+
+    class FakeModel:
+        def apply(self, volume):
+            seen["min"] = float(volume.min())
+            return np.zeros(volume.shape, np.uint8)
+
+    monkeypatch.setattr("algorithms.lung_seg._load_model", lambda: FakeModel())
+    segment_lungs(np.zeros((8, 8), np.uint8), center=40, width=400)
+    assert seen["min"] == -160.0

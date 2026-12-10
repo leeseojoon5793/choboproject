@@ -1,18 +1,15 @@
 import json
 
-import cv2
-import numpy as np
 import pytest
 
 from modules.case_repository import register_case, register_slice
 from modules.case_validator import CaseValidationError
 from modules.json_store import load_json, save_json
+from modules.dicom_fake import make_slice_bytes
 
 
 def _png_bytes():
-    ok, encoded = cv2.imencode(".png", np.full((64, 64), 128, dtype=np.uint8))
-    assert ok
-    return encoded.tobytes()
+    return make_slice_bytes(size=64)
 
 
 def test_missing_file_is_empty(tmp_path):
@@ -68,15 +65,15 @@ def test_register_does_not_wipe_corrupted_cases_file(tmp_path):
 @pytest.mark.parametrize("bad_id", ["../evil", "C001/../../x", "..", "C 001", ""])
 def test_register_slice_rejects_path_like_case_id(tmp_path, bad_id):
     with pytest.raises(CaseValidationError):
-        register_slice(bad_id, 1, "001.png", _png_bytes(), "reg-1", data_dir=tmp_path)
+        register_slice(bad_id, 1, "001.dcm", _png_bytes(), "reg-1", data_dir=tmp_path)
 
     assert not (tmp_path / "low_dose_images").exists()
     assert not (tmp_path / "images_local.json").exists()
 
 
 def test_register_slice_still_saves_valid_case(tmp_path):
-    doc = register_slice("C001", 2, "002.png", _png_bytes(), "reg-1", data_dir=tmp_path)
+    doc = register_slice("C001", 2, "002.dcm", _png_bytes(), "reg-1", data_dir=tmp_path)
 
-    assert doc["file_path"] == "low_dose_images/C001/002.png"
-    assert (tmp_path / "low_dose_images" / "C001" / "002.png").exists()
+    assert doc["file_path"] == "low_dose_images/C001/002.dcm"
+    assert (tmp_path / "low_dose_images" / "C001" / "002.dcm").exists()
     assert "C001_002" in json.loads((tmp_path / "images_local.json").read_text(encoding="utf-8"))

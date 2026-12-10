@@ -9,7 +9,7 @@
 '처리 안 함'은 저선량을 그대로 이진화한 결과다.
 
 실행 (레포 폴더에서):
-    uv run python -m experiments.otsu_filters data/demo_pngs
+    uv run python -m experiments.otsu_filters data/demo_dicom
 영상은 data/ 아래(.gitignore)에만 두고 레포에 올리지 않는다.
 """
 import sys
@@ -65,5 +65,5 @@ def main(folder: Path) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("사용법: uv run python -m experiments.otsu_filters <low/full PNG 폴더>")
+        sys.exit("사용법: uv run python -m experiments.otsu_filters <low/full DICOM 폴더>")
     main(Path(sys.argv[1]))
