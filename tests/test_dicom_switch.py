@@ -149,5 +149,8 @@ def test_laa_experiment_filters_bring_low_dose_closer(tmp_path, capsys):
     assert raw["laa"] > 10  # 잡음이 LAA를 부풀림
     best = min(r["diff"] for name, r in rows.items() if name not in ("일반 선량 (기준)", "처리 안 함 (저선량 그대로)"))
     assert best < raw["diff"] / 2  # 필터가 기준에 훨씬 가깝게
+    best_hu = min(r["diff_hu"] for name, r in rows.items() if name not in ("일반 선량 (기준)", "처리 안 함 (저선량 그대로)"))
+    assert best_hu < raw["diff_hu"] / 2  # HU에서 처리해도 마찬가지
+    assert raw["laa"] == raw["laa_hu"]  # 처리 안 함은 두 방식이 같다
     main(folder, segment=fake_segment)
     assert "기준과 차이" in capsys.readouterr().out

@@ -153,3 +153,14 @@ def test_non_uint8_result_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr("modules.paths.get_data_dir", lambda: tmp_path)
     with pytest.raises(ValueError, match="8비트"):
         save_result_image(np.zeros((4, 4), np.float32), "results/C001/b.dcm")
+
+
+def test_hu_result_saved_exactly(tmp_path, monkeypatch):
+    monkeypatch.setattr("modules.paths.get_data_dir", lambda: tmp_path)
+    hu = np.array([[-1200.4, -600.0], [40.0, 1500.6]], dtype=np.float32)  # 창 밖 값 포함
+    log = save_processed_result(**save_args(tmp_path, img=apply_window(hu), result_hu=hu))
+    saved = read_dicom(tmp_path / log["result_path"])
+    assert saved.hu.tolist() == [[-1200, -600], [40, 1501]]  # 정수 HU 그대로 (창에 잘리지 않음)
+    assert saved.dataset.SeriesDescription == "median 1.0 HU"
+    with pytest.raises(ValueError, match="크기"):
+        save_result_image(np.zeros((2, 2), np.uint8), "results/C001/z.dcm", hu=np.zeros((3, 3)))

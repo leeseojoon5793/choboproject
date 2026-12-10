@@ -53,10 +53,11 @@ def _source_fields(source_file: str | None) -> dict:
 
 
 def save_result_image(img: np.ndarray, result_path: str, case: dict | None = None, *,
-                      description: str = "", source_file: str | None = None) -> None:
+                      description: str = "", source_file: str | None = None, hu: np.ndarray | None = None) -> None:
     """흑백 결과 영상을 data_dir 아래 result_path에 DICOM으로 저장한다. 이미 있는 파일은 덮어쓰지 않고 FileExistsError.
 
-    case의 창(window_setting, 기본 폐 창)으로 8비트 값을 HU로 되돌린다. 다시 읽어 같은 창을 적용하면 원래 영상과 최대 1단계 차이.
+    hu(HU에서 처리한 결과)를 주면 그 값을 그대로 저장한다. 없으면 case의 창(window_setting, 기본 폐 창)으로
+    8비트 값을 HU로 되돌린다(다시 읽어 같은 창을 적용하면 원래 영상과 최대 1단계 차이).
     """
     path = data_path(result_path)
     img = np.asarray(img)
@@ -64,8 +65,12 @@ def save_result_image(img: np.ndarray, result_path: str, case: dict | None = Non
         raise ValueError("결과 영상은 2차원 8비트(uint8) 배열이어야 합니다.")
     window = window_of(case)
     case_id = (case or {}).get("case_id") or "UNKNOWN"
+    if hu is not None:
+        hu = np.asarray(hu, dtype=np.float32)
+        if hu.shape != img.shape:
+            raise ValueError("HU 결과와 8비트 결과의 크기가 다릅니다.")
     ds = dataset_from_hu(
-        window_to_hu(img, window["center"], window["width"]),
+        hu if hu is not None else window_to_hu(img, window["center"], window["width"]),
         case_id=case_id, window=window, derived=True, series_description=description[:64],
         **_source_fields(source_file),
     )
@@ -78,7 +83,7 @@ def save_result_image(img: np.ndarray, result_path: str, case: dict | None = Non
 
 def save_processed_result(
     role, uid, case, image_id, algorithm, algorithm_version, params, roi, img, metrics,
-    firestore_client=None, local_db_path=None, source_file=None,
+    firestore_client=None, local_db_path=None, source_file=None, result_hu=None,
 ) -> dict:
     """결과 영상을 저장하고 처리 이력을 남긴다.
 
@@ -86,7 +91,8 @@ def save_processed_result(
     권한 검사(can_edit)는 save_process_log 안에서 한다.
     """
     result_path = make_result_path(case["case_id"], image_id, algorithm)
-    save_result_image(img, result_path, case, description=f"{algorithm} {algorithm_version}", source_file=source_file)
+    description = f"{algorithm} {algorithm_version}" + (" HU" if result_hu is not None else "")
+    save_result_image(img, result_path, case, description=description, source_file=source_file, hu=result_hu)
     try:
         return save_process_log(
             role, uid, case, image_id, algorithm, algorithm_version,

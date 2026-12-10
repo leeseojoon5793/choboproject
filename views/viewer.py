@@ -8,6 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from algorithms.auto_roi import find_flat_roi
+from algorithms.hu_filters import run_on_hu, supports_hu
 from algorithms.lung_seg import ai_available, load_volume_mask, segment_lungs, segment_lungs_hu
 from algorithms.otsu import otsu_value
 from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
@@ -360,9 +361,20 @@ with right:
                     label, min_value=spec["min"], max_value=spec["max"],
                     value=spec["default"], step=spec["step"], key=f"{key}_{name}",
                 )
+        # 선택 기능: 8비트 대신 DICOM HU에 바로 필터 적용. 기본은 8비트(실험 수치와 같은 방식)
+        hu_domain = st.checkbox(
+            "HU에서 필터 적용 (정밀)", key="viewer_hu_filter", disabled=not supports_hu(key),
+            help="창으로 자르기 전의 HU에 필터를 적용합니다. 결과도 진짜 HU라 어떤 창으로 봐도 잘리지 않고, "
+                 "잡음·LAA-950을 정확히 잽니다. 끄면 실험(PSNR 등)과 같은 8비트 처리입니다.",
+        ) and supports_hu(key)
 
+processed_hu = None
 try:
-    processed = run_algorithm(key, original, params)
+    if hu_domain:
+        processed_hu = run_on_hu(key, original_hu, params, saved_win)
+        processed = apply_window(processed_hu, saved_win["center"], saved_win["width"])
+    else:
+        processed = run_algorithm(key, original, params)
 except ValueError as e:
     st.error(str(e))
     st.stop()
@@ -417,7 +429,10 @@ elif show_ai:
     try:
         with st.spinner("AI가 폐 영역을 찾는 중입니다..."):
             mask_before, sec_before = run_lung_seg_hu(original_hu)
-            mask_after, sec_after = run_lung_seg(processed, saved_win["center"], saved_win["width"])
+            if processed_hu is not None:
+                mask_after, sec_after = run_lung_seg_hu(processed_hu)
+            else:
+                mask_after, sec_after = run_lung_seg(processed, saved_win["center"], saved_win["width"])
 
     except Exception:
         status_box.warning("AI 분할을 실행하지 못했습니다. 잠시 후 다시 시도해 주세요.")
@@ -443,7 +458,11 @@ elif show_ai:
         # 원본은 진짜 HU, 결과는 창 안의 HU로 되돌려 잰다 (폐 창 하한 -1350 HU라 -950 기준은 창 안에 있다)
         laa = (
             laa_index(original_hu, mask_before),
-            laa_index(window_to_hu(processed, saved_win["center"], saved_win["width"]), mask_after),
+            laa_index(
+                processed_hu if processed_hu is not None
+                else window_to_hu(processed, saved_win["center"], saved_win["width"]),
+                mask_after,
+            ),
         )
 
 # ---------- ROI: 영상 위 드래그 → 숫자 입력칸에 반영 ----------
@@ -536,7 +555,10 @@ if measurable and roi_selected:
         after = roi_stats(processed, roi)
         # 진짜 HU 통계: 평균 HU는 밀도, 표준편차 HU는 잡음 (CT 화질의 표준 지표)
         before_hu = roi_hu_stats(original_hu, roi)
-        after_hu = windowed_roi_hu_stats(processed, roi, saved_win)
+        after_hu = (
+            roi_hu_stats(processed_hu, roi) if processed_hu is not None
+            else windowed_roi_hu_stats(processed, roi, saved_win)
+        )
         roi_ok = True
     except ValueError as e:
         status_box.warning(f"ROI를 확인해 주세요: {e}")
@@ -615,7 +637,7 @@ corners = (
     },
     {
         "tl": f"{html.escape(short_name)}<br>{html.escape(param_text)}",
-        "tr": f"{slice_text}<br>처리 결과",
+        "tr": f"{slice_text}<br>처리 결과" + (" (HU)" if processed_hu is not None else ""),
         # 3D 마스크는 원본 시리즈로 계산해서 결과 칸에는 윤곽선이 없다. 빠진 이유를 칸 안에 적는다
         "bl": "3D AI 결과는 원본 칸에만 표시" if ai_3d_shown else (
             ai_legend(areas[1], ai_title, ai_unit) if areas and areas[1] else ""
@@ -667,7 +689,13 @@ with cine_box:
 # 이진화 결과(0/255)는 HU가 아니고 창을 바꾸면 흰·검 두 값이 같이 사라질 수 있어 결과 칸은 그대로 둔다
 # 횡단면 원본은 DICOM의 진짜 HU를 그린다: 뼈 창 등으로 바꿔도 저장 창 밖의 값이 잘리지 않고 보인다
 shown_original = np.rint(original_hu).astype(np.int16) if original_hu is not None else dw.to_hu(original, saved_win)
-shown_images = (shown_original, dw.to_hu(processed, saved_win) if measurable else processed)
+if processed_hu is not None:
+    shown_processed = np.rint(processed_hu).astype(np.int16)  # HU 처리 결과도 진짜 HU로 그린다
+elif measurable:
+    shown_processed = dw.to_hu(processed, saved_win)
+else:
+    shown_processed = processed
+shown_images = (shown_original, shown_processed)
 zranges = (display_range, display_range if measurable else None)
 value_labels = ("HU", "HU" if measurable else "값")
 if layout == "compare":
@@ -742,6 +770,7 @@ with right:
                     "after": {k: float(v) for k, v in after.items()},
                     "hu": {"before": before_hu, "after": after_hu},
                 }
+                metrics["domain"] = "hu" if processed_hu is not None else "8bit"
                 if laa and laa[1] is not None:
                     metrics["laa950"] = {"before": laa[0]["total"], "after": laa[1]["total"]}
             else:
@@ -750,7 +779,7 @@ with right:
                 save_processed_result(
                     role, uid, case, image_id, key, ALGORITHMS[key]["version"],
                     params, roi if measurable else None, processed, metrics, firestore_client=db,
-                    source_file=current["file_path"],
+                    source_file=current["file_path"], result_hu=processed_hu,
                 )
             except Exception as e:
                 st.error(f"저장하지 못했습니다: {e}")
@@ -779,6 +808,7 @@ else:
             "필터": algo.get("label", log["algorithm"]),
             "설정": describe(specs, log["params"]),
             "ROI": "x{x} y{y} · {w}×{h}".format(**log["roi"]) if log.get("roi") else "-",
+            "처리": "HU" if log["metrics"].get("domain") == "hu" else "8비트",
             "결과 표준편차": None if std_after is None else round(std_after, 2),
             "잡음 (HU)": "-" if noise_after is None else f"{noise_before:.1f} → {noise_after:.1f}",
             "LAA-950 (%)": "-" if laa_saved.get("after") is None else f"{laa_saved['before']:.1f} → {laa_saved['after']:.1f}",
