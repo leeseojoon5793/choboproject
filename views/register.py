@@ -7,6 +7,8 @@ from modules.case_repository import register_case_series
 from modules.case_validator import CaseValidationError, validate_image_file
 from modules.db import get_db_or_none
 
+from modules.case_validator import MAX_CASE_ID_LENGTH, MAX_TITLE_LENGTH
+
 FIXED_MANUFACTURER = "SIEMENS"
 FIXED_MODEL = "Somatom Definition Flash"
 FIXED_BODY_PART = "CHEST"
@@ -36,8 +38,8 @@ st.caption(
 is_continuous_series = st.checkbox("연속 시리즈 (관상·시상면 보기용)", value=False)
 
 with st.form("register_case_form"):
-    case_id = st.text_input("케이스 ID *", placeholder="예: C002")
-    title = st.text_input("케이스 제목 *", placeholder="예: 저선량 흉부 CT 케이스 #2")
+    case_id = st.text_input("케이스 ID *", placeholder="예: C002", max_chars=MAX_CASE_ID_LENGTH)
+    title = st.text_input("케이스 제목 *", placeholder="예: 저선량 흉부 CT 케이스 #2", max_chars=MAX_TITLE_LENGTH)
     if is_continuous_series:
         sp_col1, sp_col2, sp_col3 = st.columns(3)
         with sp_col1:

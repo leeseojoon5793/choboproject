@@ -1,6 +1,7 @@
 from datetime import datetime, timezone
 from pathlib import Path
 from modules.case_validator import (
+    MAX_TITLE_LENGTH,
     CaseValidationError,
     validate_case_id,
     validate_image_file,
@@ -144,6 +145,8 @@ def register_case(
     """
     if not isinstance(title, str) or not title.strip():
         raise CaseValidationError("케이스 제목을 입력해 주세요.")
+    if len(title.strip()) > MAX_TITLE_LENGTH:
+        raise CaseValidationError(f"케이스 제목은 {MAX_TITLE_LENGTH}자 이하로 입력해 주세요.")
     if not isinstance(created_by, str) or not created_by.strip():
         raise CaseValidationError("등록자 ID(created_by)를 입력해 주세요.")
 

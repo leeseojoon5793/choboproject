@@ -11,6 +11,9 @@ MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20MB
 MAX_IMAGE_DIMENSION = 4096
 MIN_IMAGE_DIMENSION = 64
 CASE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
+# 케이스 ID는 그대로 폴더·파일 이름과 Firestore 문서 ID가 된다
+MAX_CASE_ID_LENGTH = 50
+MAX_TITLE_LENGTH = 100
 
 
 class CaseValidationError(ValueError):
@@ -27,6 +30,8 @@ def validate_case_id(
         raise CaseValidationError("케이스 ID를 입력해 주세요.")
 
     cleaned = case_id.strip()
+    if len(cleaned) > MAX_CASE_ID_LENGTH:
+        raise CaseValidationError(f"케이스 ID는 {MAX_CASE_ID_LENGTH}자 이하로 입력해 주세요.")
     if not CASE_ID_PATTERN.match(cleaned):
         raise CaseValidationError(
             "케이스 ID는 영문, 숫자, 하이픈(-), 언더스코어(_)만 사용할 수 있습니다."
