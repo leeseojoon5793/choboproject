@@ -1,14 +1,14 @@
-import io
-import re
 from pathlib import Path
-import cv2
-import numpy as np
-from PIL import Image, UnidentifiedImageError
+import re
 
-ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg"}
-MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20MB
-# CT 슬라이스는 보통 512×512. PNG는 압축이 잘 돼서 용량만으로는 큰 영상을 막지 못한다
-MAX_IMAGE_DIMENSION = 4096
+from modules import dicom_io
+from modules.dicom_io import DicomError
+
+# 영상은 CT DICOM만 받는다. DICOM은 확장자가 없는 파일도 흔해서 이름만으로는 거르지 않는다
+ALLOWED_EXTENSIONS = {".dcm", ""}
+MAX_FILE_SIZE_BYTES = dicom_io.MAX_DICOM_BYTES  # 20MB
+# CT 슬라이스는 보통 512×512
+MAX_IMAGE_DIMENSION = dicom_io.MAX_IMAGE_DIMENSION
 MIN_IMAGE_DIMENSION = 64
 CASE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 # 케이스 ID는 그대로 폴더·파일 이름과 Firestore 문서 ID가 된다
@@ -49,14 +49,12 @@ def validate_case_id(
 
 
 def check_image_dimensions(file_bytes: bytes) -> tuple[int, int]:
-    """영상을 전부 풀기 전에 파일 머리 부분만 읽어 (가로, 세로)를 확인한다. 너무 크면 거부한다."""
+    """영상을 풀기 전에 DICOM 헤더만 읽어 (가로, 세로)를 확인한다. 너무 크면 거부한다."""
     try:
-        with Image.open(io.BytesIO(file_bytes)) as header:
-            width, height = header.size
-    except Image.DecompressionBombError:
-        width = height = MAX_IMAGE_DIMENSION + 1
-    except (UnidentifiedImageError, OSError):
-        raise CaseValidationError("손상되었거나 올바른 이미지 파일이 아닙니다.")
+        ds = dicom_io.read_header(file_bytes)
+        width, height = int(ds.Columns), int(ds.Rows)
+    except (DicomError, AttributeError, TypeError, ValueError):
+        raise CaseValidationError("손상되었거나 올바른 DICOM 파일이 아닙니다.")
     if width > MAX_IMAGE_DIMENSION or height > MAX_IMAGE_DIMENSION:
         raise CaseValidationError(
             f"이미지 해상도가 너무 큽니다. 최대 {MAX_IMAGE_DIMENSION}x{MAX_IMAGE_DIMENSION}까지 올릴 수 있습니다."
@@ -64,45 +62,45 @@ def check_image_dimensions(file_bytes: bytes) -> tuple[int, int]:
     return width, height
 
 
-def validate_image_file(file_name: str, file_bytes: bytes) -> dict:
-    """OpenCV를 사용해 업로드된 이미지의 확장자, 용량, 디코딩 가능 여부, 최소 해상도를 검증한다."""
+def read_ct_upload(file_name: str, file_bytes: bytes):
+    """업로드한 CT DICOM 한 장을 검사하고 읽는다 (dicom_io.CtSlice). 문제가 있으면 CaseValidationError."""
     if not file_name or not isinstance(file_name, str):
         raise CaseValidationError("파일 이름이 올바르지 않습니다.")
 
     ext = Path(file_name).suffix.lower()
     if ext not in ALLOWED_EXTENSIONS:
         raise CaseValidationError(
-            f"지원하지 않는 파일 형식(확장자)입니다({ext}). PNG 또는 JPEG 파일만 업로드할 수 있습니다."
+            f"지원하지 않는 파일 형식(확장자)입니다({ext}). CT DICOM(.dcm) 파일만 업로드할 수 있습니다."
         )
-
-    if not file_bytes or len(file_bytes) == 0:
+    if not file_bytes:
         raise CaseValidationError("비어 있는 파일입니다.")
-
     if len(file_bytes) > MAX_FILE_SIZE_BYTES:
         raise CaseValidationError("파일 크기가 20MB를 초과합니다.")
 
     check_image_dimensions(file_bytes)
-    buf = np.frombuffer(file_bytes, dtype=np.uint8)
-    decoded = cv2.imdecode(buf, cv2.IMREAD_UNCHANGED)
-    if decoded is None or decoded.size == 0:
-        raise CaseValidationError("손상되었거나 올바른 이미지 파일이 아닙니다.")
+    try:
+        ct = dicom_io.check_upload(file_bytes)
+    except DicomError as e:
+        raise CaseValidationError(str(e)) from None
 
-    height, width = decoded.shape[:2]
-    channels = 1 if decoded.ndim == 2 else decoded.shape[2]
-    mode = "L" if channels == 1 else ("RGBA" if channels == 4 else "RGB")
-    fmt = "PNG" if ext == ".png" else "JPEG"
-
+    height, width = ct.shape
     if width < MIN_IMAGE_DIMENSION or height < MIN_IMAGE_DIMENSION:
         raise CaseValidationError(
             f"이미지 해상도가 너무 작습니다({width}x{height}). 최소 {MIN_IMAGE_DIMENSION}x{MIN_IMAGE_DIMENSION} 이상이어야 합니다."
         )
+    return ct
 
+
+def validate_image_file(file_name: str, file_bytes: bytes) -> dict:
+    """업로드한 CT DICOM의 확장자, 용량, 형식(CT·흑백·한 장·비압축), 해상도를 검증한다."""
+    ct = read_ct_upload(file_name, file_bytes)
+    height, width = ct.shape
     return {
-        "extension": ext,
-        "file_format": fmt,
+        "extension": ".dcm",
+        "file_format": "DICOM",
         "width": int(width),
         "height": int(height),
-        "mode": mode,
+        "mode": "HU",
         "size_bytes": len(file_bytes),
     }
 

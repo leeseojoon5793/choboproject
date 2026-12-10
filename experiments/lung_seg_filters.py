@@ -1,8 +1,10 @@
 """
 일반 선량 기준 일치도: AI 폐 분할 필터 비교 실험.
 
-같은 위치의 저선량(low)과 일반 선량(full) PNG를 짝지어,
+같은 위치의 저선량(low)과 일반 선량(full) DICOM을 짝지어,
 일반 선량 영상의 AI 폐 분할 결과를 기준 마스크로 사용한다.
+기준 마스크는 일반 선량 DICOM의 HU를 창에 자르지 않고 그대로 넣어 만든다.
+저선량 후보(처리 안 함 포함)는 판독 화면과 같게 폐 창 8비트 영상에 필터를 적용한 뒤 HU로 되돌려 넣는다.
 
 저선량 영상은 처리 안 함 + 필터 9종을 적용한 뒤
 AI 폐 분할을 수행하고, 일반 선량 기준 일치도를
@@ -14,9 +16,9 @@ Dice와 불일치 픽셀 수로 비교한다.
 '일반 선량 기준 일치도'로 해석한다.
 
 실행:
-uv run python -m experiments.lung_seg_filters data/demo_pngs
+uv run python -m experiments.lung_seg_filters data/demo_dicom
 
-결과 PNG는 data/ 아래에 저장한다.
+차이를 표시한 그림(PNG, 보고서용)은 data/ 아래에 저장한다.
 """
 
 import re
@@ -26,8 +28,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from algorithms.lung_seg import mask_agreement, segment_lungs
+from algorithms.lung_seg import mask_agreement, segment_lungs, segment_lungs_hu
 from algorithms.registry import run_algorithm
+from modules.dicom_io import read_dicom
 from experiments.psnr_filters import (
     SETTINGS,
     find_pairs,
@@ -80,8 +83,7 @@ def main(folder: Path) -> None:
     references = {}
 
     for low_path, full_path in pairs:
-        full = load(full_path)
-        references[low_path] = segment_lungs(full)
+        references[low_path] = segment_lungs_hu(read_dicom(full_path).hu)
 
     print("기준 마스크 생성 완료.")
 
@@ -283,7 +285,7 @@ if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(
             "사용법: uv run python -m experiments.lung_seg_filters "
-            "<low/full PNG 폴더>"
+            "<low/full DICOM 폴더>"
         )
 
     main(Path(sys.argv[1]))

@@ -1,17 +1,17 @@
 {
-  "C002_low_slice_001.png": {
+  "C002_low_slice_001.dcm": {
     "lesion": {"x": 170, "y": 311, "w": 8, "h": 8},
     "background": {"x": 171, "y": 270, "w": 8, "h": 8}
   },
-  "C002_low_slice_002.png": {
+  "C002_low_slice_002.dcm": {
     "lesion": {"x": 170, "y": 311, "w": 8, "h": 8},
     "background": {"x": 170, "y": 280, "w": 8, "h": 8}
   },
-  "C002_low_slice_003.png": {
+  "C002_low_slice_003.dcm": {
     "lesion": {"x": 171, "y": 313, "w": 8, "h": 8},
     "background": {"x": 171, "y": 280, "w": 8, "h": 8}
   },
-  "C002_low_slice_004.png": {
+  "C002_low_slice_004.dcm": {
     "lesion": {"x": 174, "y": 315, "w": 8, "h": 8},
     "background": {"x": 173, "y": 280, "w": 8, "h": 8}
   }
