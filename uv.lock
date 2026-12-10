@@ -299,6 +299,7 @@ dependencies = [
     { name = "opencv-python" },
     { name = "plotly" },
     { name = "requests" },
+    { name = "scipy" },
     { name = "streamlit" },
 ]
 
@@ -320,6 +321,7 @@ requires-dist = [
     { name = "opencv-python", specifier = ">=5.0.0.93" },
     { name = "plotly", specifier = ">=7.1.0" },
     { name = "requests", specifier = ">=2.34.2" },
+    { name = "scipy", specifier = ">=1.17" },
     { name = "streamlit", specifier = ">=1.67.0" },
 ]
 

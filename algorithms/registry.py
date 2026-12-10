@@ -76,6 +76,11 @@ def uses_quality_metrics(key: str) -> bool:
 
 def run_algorithm(key: str, img: np.ndarray, params: dict | None = None) -> np.ndarray:
     """알고리즘을 찾아서 파라미터를 검사한 뒤 실행한다. 빠진 파라미터는 기본값으로 채운다."""
+    return _get(key)["func"](img, **checked_params(key, params))
+
+
+def checked_params(key: str, params: dict | None = None) -> dict:
+    """파라미터를 검사하고 빠진 값을 기본값으로 채운 dict. 문제가 있으면 ValueError."""
     algo = _get(key)
     specs = algo["params"]
     if params is None:
@@ -104,4 +109,4 @@ def run_algorithm(key: str, img: np.ndarray, params: dict | None = None) -> np.n
         if not spec["min"] <= value <= spec["max"]:
             raise ValueError(f"{name} 값은 {spec['min']}~{spec['max']} 사이여야 합니다.")
 
-    return algo["func"](img, **merged)
+    return merged
