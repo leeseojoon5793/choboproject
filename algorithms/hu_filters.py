@@ -28,6 +28,13 @@ def supports_hu(key: str) -> bool:
     return key in HU_FILTERS
 
 
+def domain_label(key: str, metrics: dict | None) -> str:
+    """처리 이력 '처리' 열 표시. HU 처리 대상이 아닌 알고리즘(Otsu 등)은 '-'."""
+    if not supports_hu(key):
+        return "-"
+    return "HU" if (metrics or {}).get("domain") == "hu" else "8비트"
+
+
 def run_on_hu(key: str, hu: np.ndarray, params: dict | None = None, window=None) -> np.ndarray:
     """HU 영상(2차원)에 필터를 적용한 HU(float32). window는 Bilateral 밝기 허용을 HU로 바꿀 때 쓰는 창."""
     if not supports_hu(key):

@@ -8,7 +8,7 @@ import pandas as pd
 import streamlit as st
 
 from algorithms.auto_roi import find_flat_roi
-from algorithms.hu_filters import run_on_hu, supports_hu
+from algorithms.hu_filters import domain_label, run_on_hu, supports_hu
 from algorithms.lung_seg import ai_available, load_volume_mask, segment_lungs, segment_lungs_hu
 from algorithms.otsu import otsu_value
 from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
@@ -364,6 +364,8 @@ with right:
                     value=spec["default"], step=spec["step"], key=f"{key}_{name}",
                 )
         # 선택 기능: 8비트 대신 DICOM HU에 바로 필터 적용. 기본은 8비트(실험 수치와 같은 방식)
+        if not supports_hu(key):
+            st.session_state["viewer_hu_filter"] = False  # 비활성화된 체크박스에 체크 표시가 남지 않게
         hu_domain = st.checkbox(
             "HU에서 필터 적용 (정밀)", key="viewer_hu_filter", disabled=not supports_hu(key),
             help="창으로 자르기 전의 HU에 필터를 적용합니다. 결과도 진짜 HU라 어떤 창으로 봐도 잘리지 않고, "
@@ -810,7 +812,7 @@ else:
             "필터": algo.get("label", log["algorithm"]),
             "설정": describe(specs, log["params"]),
             "ROI": "x{x} y{y} · {w}×{h}".format(**log["roi"]) if log.get("roi") else "-",
-            "처리": "HU" if log["metrics"].get("domain") == "hu" else "8비트",
+            "처리": domain_label(log["algorithm"], log["metrics"]),
             "결과 표준편차": None if std_after is None else round(std_after, 2),
             "잡음 (HU)": "-" if noise_after is None else f"{noise_before:.1f} → {noise_after:.1f}",
             "LAA-950 (%)": "-" if laa_saved.get("after") is None else f"{laa_saved['before']:.1f} → {laa_saved['after']:.1f}",

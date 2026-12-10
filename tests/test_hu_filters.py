@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from algorithms.hu_filters import run_on_hu, supports_hu
+from algorithms.hu_filters import domain_label, run_on_hu, supports_hu
 from algorithms.registry import checked_params, run_algorithm
 from modules.dicom_fake import phantom_hu
 from modules.dicom_io import apply_window
@@ -50,3 +50,11 @@ def test_rejects_otsu_bad_params_and_input():
     with pytest.raises(ValueError, match="NaN"):
         run_on_hu("gaussian", np.full((4, 4), np.nan))
     assert checked_params("median") == {"ksize": 3}
+
+
+def test_domain_label_for_history():
+    assert domain_label("median", {"domain": "hu"}) == "HU"
+    assert domain_label("median", {"domain": "8bit"}) == "8비트"
+    assert domain_label("gaussian", {}) == "8비트"  # 이 기능 이전 기록은 8비트 처리
+    assert domain_label("otsu", {"threshold": 120}) == "-"
+    assert domain_label("otsu", None) == "-"
