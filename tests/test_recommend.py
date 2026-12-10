@@ -139,9 +139,9 @@ def test_load_registered_case_image_missing_file(monkeypatch, tmp_path):
     monkeypatch.setattr(
         recommendation_ui,
         "list_slices",
-        lambda cid, firestore_client=None: [{"slice_index": 1, "file_path": "missing/slice_001.png"}],
+        lambda cid, firestore_client=None: [{"slice_index": 1, "file_path": "missing/slice_001.dcm"}],
     )
-    monkeypatch.setattr(recommendation_ui, "data_path", lambda rel: tmp_path / rel)
+    monkeypatch.setattr("modules.image_source.data_path", lambda rel: tmp_path / rel)
     monkeypatch.setattr(st, "error", lambda msg: errors.append(msg))
 
     img, source_id = recommendation_ui._load_registered_case_image()

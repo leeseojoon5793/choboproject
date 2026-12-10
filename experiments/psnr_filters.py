@@ -1,11 +1,13 @@
 """PSNR로 필터 비교 실험 (역할 C).
 
-같은 위치의 저선량(low)과 일반 선량(full) PNG를 짝지어,
+같은 위치의 저선량(low)과 일반 선량(full) DICOM을 짝지어,
 저선량에 필터를 돌린 결과가 일반 선량에 얼마나 가까워지는지 PSNR(dB)로 잰다.
 '처리 안 함'은 저선량 그대로의 PSNR이라, 이보다 높아야 필터가 도움이 된 것이다.
 
 실행 (레포 폴더에서):
-    uv run python -m experiments.psnr_filters data/demo_pngs
+    uv run python -m experiments.psnr_filters data/demo_dicom
+짝 파일은 scripts/prepare_dicom_pairs.py로 만든다 (<케이스>_low_slice_NNN.dcm / _full_slice_NNN.dcm).
+DICOM을 기본 폐 창(C -600 / W 1500)으로 바꾼 8비트 영상은 예전 PNG와 같은 배열이라 수치가 그대로다.
 영상은 data/ 아래(.gitignore)에만 두고 레포에 올리지 않는다.
 """
 import sys
@@ -13,9 +15,9 @@ import time
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
 
 from algorithms.registry import ALGORITHMS, run_algorithm
+from modules.dicom_io import DEFAULT_WINDOW, load_image
 from modules.metrics import psnr
 
 SETTINGS = [
@@ -32,13 +34,14 @@ SETTINGS = [
 
 
 def load(path: Path) -> np.ndarray:
-    return np.array(Image.open(path).convert("L"))
+    """DICOM을 기본 폐 창으로 바꾼 8비트 영상 (예전 PNG와 같은 배열)."""
+    return load_image(path, DEFAULT_WINDOW)
 
 
 def find_pairs(folder: Path) -> list[tuple[Path, Path]]:
-    """*_low_slice_NNN.png와 같은 번호의 *_full_slice_NNN.png를 짝짓는다."""
+    """*_low_slice_NNN.dcm과 같은 번호의 *_full_slice_NNN.dcm을 짝짓는다."""
     pairs = []
-    for low in sorted(folder.glob("*_low_slice_*.png")):
+    for low in sorted(folder.glob("*_low_slice_*.dcm")):
         full = low.with_name(low.name.replace("_low_", "_full_"))
         if full.exists():
             pairs.append((low, full))
@@ -81,5 +84,5 @@ def main(folder: Path) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 2:
-        sys.exit("사용법: uv run python -m experiments.psnr_filters <low/full PNG 폴더>")
+        sys.exit("사용법: uv run python -m experiments.psnr_filters <low/full DICOM 폴더>")
     main(Path(sys.argv[1]))

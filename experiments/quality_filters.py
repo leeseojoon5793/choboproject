@@ -8,7 +8,7 @@ psnr_filters.py와 같은 설정·같은 영상 짝으로, 뷰어·추천 화면
 구조물·주변 영역은 ROI 파일(JSON)에 영상별로 적어 둔 좌표를 쓴다.
 
 실행 (레포 폴더에서):
-    uv run python -m experiments.quality_filters data/demo_pngs experiments/quality_rois.json
+    uv run python -m experiments.quality_filters data/demo_dicom experiments/quality_rois.json
 영상은 data/ 아래(.gitignore)에만 두고 레포에 올리지 않는다. ROI 파일에는 좌표만 있다.
 """
 import json
@@ -92,5 +92,5 @@ def main(folder: Path, roi_path: Path) -> None:
 
 if __name__ == "__main__":
     if len(sys.argv) != 3:
-        sys.exit("사용법: uv run python -m experiments.quality_filters <low/full PNG 폴더> <ROI 파일>")
+        sys.exit("사용법: uv run python -m experiments.quality_filters <low/full DICOM 폴더> <ROI 파일>")
     main(Path(sys.argv[1]), Path(sys.argv[2]))

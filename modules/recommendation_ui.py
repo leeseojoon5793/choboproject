@@ -1,7 +1,4 @@
 import streamlit as st
-import numpy as np
-from PIL import Image
-import cv2
 import plotly.graph_objects as go
 
 from algorithms.auto_roi import find_flat_roi
@@ -12,9 +9,9 @@ from algorithms.recommend import (
     generate_candidates
 )
 from modules.case_service import list_visible_cases
-from modules.case_validator import CaseValidationError, check_image_dimensions
+from modules.dicom_io import DicomError, apply_window, check_upload, window_of
 from modules.db import get_db_or_none
-from modules.paths import data_path
+from modules.image_source import load_slice, slice_info, slice_info_text
 from modules.slice_repository import list_slices
 from modules.ui import status_text
 
@@ -287,11 +284,15 @@ def _load_registered_case_image():
         return None, None
 
     try:
-        with Image.open(data_path(file_path)) as pil_img:
-            img = np.array(pil_img.convert("L"))
-    except (OSError, ValueError):
-        st.error("이미지를 불러올 수 없습니다.")
+        # 판독 화면과 같은 방법(케이스 창)으로 DICOM을 8비트 영상으로 바꾼다. 추천 알고리즘은 그대로
+        img = load_slice(file_path, case)
+    except (OSError, ValueError) as e:
+        st.error(f"영상을 불러올 수 없습니다: {e}")
         return None, None
+    try:
+        st.caption(slice_info_text(slice_info(file_path)))
+    except (OSError, ValueError):
+        pass
 
     source_id = f"case:{case_id}:{slice_idx}:{file_path}"
     return img, source_id
@@ -299,34 +300,23 @@ def _load_registered_case_image():
 
 def _load_uploaded_image():
     uploaded_file = st.file_uploader(
-        "CT 영상 업로드",
-        type=["png", "jpg", "jpeg"]
+        "CT DICOM 업로드",
+        type=["dcm"]
     )
 
     if uploaded_file is None:
-        st.caption("PNG 또는 JPG 영상을 업로드해 주세요.")
+        st.caption("CT DICOM(.dcm) 파일을 업로드해 주세요. 기본 폐 창(C -600 / W 1500)으로 봅니다.")
         return None, None
 
     try:
-        check_image_dimensions(uploaded_file.getvalue())
-    except CaseValidationError as e:
+        ct = check_upload(uploaded_file.getvalue())
+    except DicomError as e:
         st.error(str(e))
         return None, None
 
-    file_bytes = np.frombuffer(
-        uploaded_file.getvalue(),
-        dtype=np.uint8
-    )
-
-    img = cv2.imdecode(
-        file_bytes,
-        cv2.IMREAD_GRAYSCALE
-    )
-
-    if img is None:
-        st.error("이미지를 불러올 수 없습니다.")
-        return None, None
-
+    # 파일에 창이 적혀 있어도 등록 케이스와 같은 기준으로 비교하도록 기본 폐 창을 쓴다
+    img = apply_window(ct.hu, **window_of(None))
+    st.caption(slice_info_text(ct.info()))
     return img, uploaded_file.file_id
 
 
@@ -337,7 +327,7 @@ def show_recommendation():
 
     source_mode = st.radio(
         "영상 선택 방법",
-        ["등록된 케이스", "PNG 업로드"],
+        ["등록된 케이스", "DICOM 업로드"],
         horizontal=True,
         key="recommend_source_mode",
     )

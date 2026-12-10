@@ -2,7 +2,10 @@ from datetime import datetime, timezone
 
 import numpy as np
 import pytest
-from PIL import Image
+import pydicom
+
+from modules.dicom_fake import make_slice_bytes
+from modules.dicom_io import apply_window, read_dicom
 
 from modules.result_image import make_result_path, save_processed_result, save_result_image
 
@@ -10,7 +13,7 @@ from modules.result_image import make_result_path, save_processed_result, save_r
 def test_result_path_format():
     now = datetime(2026, 11, 27, 11, 30, 5, tzinfo=timezone.utc)
     path = make_result_path("C001", "C001_003", "median", now=now, token="ab12cd34")
-    assert path == "results/C001/C001_003_median_20261127T113005Z_ab12cd34.png"
+    assert path == "results/C001/C001_003_median_20261127T113005Z_ab12cd34.dcm"
 
 
 def test_same_second_paths_differ():
@@ -21,12 +24,12 @@ def test_same_second_paths_differ():
 
 def test_existing_file_never_overwritten(tmp_path, monkeypatch):
     monkeypatch.setattr("modules.paths.get_data_dir", lambda: tmp_path)
-    save_result_image(np.zeros((4, 4), np.uint8), "results/C001/a.png")
+    save_result_image(np.zeros((4, 4), np.uint8), "results/C001/a.dcm")
 
     with pytest.raises(FileExistsError):
-        save_result_image(np.full((4, 4), 255, np.uint8), "results/C001/a.png")
+        save_result_image(np.full((4, 4), 255, np.uint8), "results/C001/a.dcm")
 
-    assert np.array(Image.open(tmp_path / "results/C001/a.png")).max() == 0
+    assert apply_window(read_dicom(tmp_path / "results/C001/a.dcm").hu).max() == 0
 
 
 def test_failed_second_save_keeps_first_result(tmp_path, monkeypatch):
@@ -42,23 +45,26 @@ def test_failed_second_save_keeps_first_result(tmp_path, monkeypatch):
         save_processed_result(**save_args(tmp_path, firestore_client=BrokenFirestore()))
 
     assert (tmp_path / first["result_path"]).exists()
-    assert saved_pngs(tmp_path) == [tmp_path / first["result_path"]]
+    assert saved_results(tmp_path) == [tmp_path / first["result_path"]]
 
 
 def test_saved_image_has_same_pixels(tmp_path, monkeypatch):
     monkeypatch.setattr("modules.paths.get_data_dir", lambda: tmp_path)
-    img = np.arange(16, dtype=np.uint8).reshape(4, 4)
+    img = np.arange(0, 256, 16, dtype=np.uint8).reshape(4, 4)
 
-    save_result_image(img, "results/C001/a.png")
+    save_result_image(img, "results/C001/a.dcm", {"case_id": "C001", "window_setting": {"center": 40, "width": 400}})
 
-    saved = np.array(Image.open(tmp_path / "results/C001/a.png"))
-    assert np.array_equal(saved, img)
+    saved = read_dicom(tmp_path / "results/C001/a.dcm")
+    # HU를 정수로 저장해서 같은 창으로 다시 바꾸면 최대 1단계 차이
+    assert np.abs(apply_window(saved.hu, 40, 400).astype(int) - img.astype(int)).max() <= 1
+    assert saved.window == {"center": 40.0, "width": 400.0}
+    assert list(saved.dataset.ImageType)[:2] == ["DERIVED", "SECONDARY"]
 
 
 def test_bad_path_rejected(tmp_path, monkeypatch):
     monkeypatch.setattr("modules.paths.get_data_dir", lambda: tmp_path)
     with pytest.raises(ValueError):
-        save_result_image(np.zeros((2, 2), np.uint8), "../outside.png")
+        save_result_image(np.zeros((2, 2), np.uint8), "../outside.dcm")
 
 
 CASE = {"case_id": "C001", "created_by": "reg-1", "assignee": "rev-1", "status": "in_review"}
@@ -75,8 +81,8 @@ def save_args(tmp_path, **kwargs):
     return args
 
 
-def saved_pngs(tmp_path):
-    return list(tmp_path.rglob("*.png"))
+def saved_results(tmp_path):
+    return list(tmp_path.rglob("*.dcm"))
 
 
 def test_save_processed_result_keeps_image_and_log(tmp_path, monkeypatch):
@@ -94,7 +100,7 @@ def test_no_permission_leaves_no_image(tmp_path, monkeypatch):
     with pytest.raises(PermissionError):
         save_processed_result(**save_args(tmp_path, uid="rev-2"))  # 담당이 아닌 reviewer
 
-    assert saved_pngs(tmp_path) == []
+    assert saved_results(tmp_path) == []
 
 
 class BrokenFirestore:
@@ -116,4 +122,34 @@ def test_other_error_also_removes_image(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError):
         save_processed_result(**save_args(tmp_path, firestore_client=BrokenFirestore()))
 
-    assert saved_pngs(tmp_path) == []
+    assert saved_results(tmp_path) == []
+
+
+def test_result_follows_source_slice(tmp_path, monkeypatch):
+    monkeypatch.setattr("modules.paths.get_data_dir", lambda: tmp_path)
+    src = tmp_path / "low_dose_images/C001/001.dcm"
+    src.parent.mkdir(parents=True)
+    src.write_bytes(make_slice_bytes(size=16, z_mm=-42.5, instance_number=7, pixel_spacing_mm=(0.6, 0.7)))
+
+    log = save_processed_result(**save_args(tmp_path, img=np.zeros((16, 16), np.uint8),
+                                            source_file="low_dose_images/C001/001.dcm"))
+
+    out = read_dicom(tmp_path / log["result_path"])
+    original = pydicom.dcmread(src)
+    assert out.z_mm == -42.5 and out.instance_number == 7 and out.pixel_spacing_mm == (0.6, 0.7)
+    assert out.dataset.StudyInstanceUID == original.StudyInstanceUID  # 같은 검사로 묶임
+    assert out.dataset.SeriesInstanceUID != original.SeriesInstanceUID  # 결과는 새 시리즈
+    assert out.dataset.SeriesDescription == "median 1.0"
+    assert str(out.dataset.PatientName) == "C001"
+
+
+def test_missing_source_still_saves(tmp_path, monkeypatch):
+    monkeypatch.setattr("modules.paths.get_data_dir", lambda: tmp_path)
+    log = save_processed_result(**save_args(tmp_path, source_file="low_dose_images/none.dcm"))
+    assert (tmp_path / log["result_path"]).exists()
+
+
+def test_non_uint8_result_rejected(tmp_path, monkeypatch):
+    monkeypatch.setattr("modules.paths.get_data_dir", lambda: tmp_path)
+    with pytest.raises(ValueError, match="8비트"):
+        save_result_image(np.zeros((4, 4), np.float32), "results/C001/b.dcm")
