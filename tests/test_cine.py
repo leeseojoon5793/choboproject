@@ -130,3 +130,13 @@ def test_cine_html_rejects_invalid_max_size():
 
     with pytest.raises(ValueError):
         cine_html(images, max_size=0)
+
+def test_cine_start_frame_follows_current_position():
+    from modules.cine import cine_start_frame
+
+    assert cine_start_frame("axial", 39, 78) == 39
+    assert cine_start_frame("axial", 100, 78) == 77  # 범위를 넘으면 마지막 프레임
+    assert cine_start_frame("coronal", 257, 129) == 64  # 4칸마다 한 프레임
+    assert cine_start_frame("sagittal", 511, 129) == 128
+    with pytest.raises(ValueError):
+        cine_start_frame("axial", 0, 0)

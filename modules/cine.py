@@ -5,6 +5,17 @@ import cv2
 import numpy as np
 import streamlit.components.v1 as components
 
+# 관상·시상면 시네는 위치가 많아(512개) 이 간격마다 한 장씩만 프레임으로 만든다
+RESLICE_STEP = 4
+
+
+def cine_start_frame(plane: str, index: int, n_frames: int) -> int:
+    """지금 보고 있는 위치(0부터)에 해당하는 시네 첫 프레임. 관상·시상면은 RESLICE_STEP 간격 프레임 중 가까운 쪽."""
+    if n_frames <= 0:
+        raise ValueError("프레임이 한 장 이상 필요합니다.")
+    frame = index if plane == "axial" else round(index / RESLICE_STEP)
+    return min(max(int(frame), 0), n_frames - 1)
+
 
 def cine_html(
     images: list[np.ndarray],

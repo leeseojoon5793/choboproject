@@ -14,7 +14,7 @@ from algorithms.otsu import otsu_value
 from algorithms.registry import ALGORITHMS, run_algorithm, uses_quality_metrics
 from modules.auth import require_login
 from modules.case_service import list_visible_cases
-from modules.cine import show_cine
+from modules.cine import RESLICE_STEP, cine_start_frame, show_cine
 from modules.case_selection import pick_case_id
 from modules.db import get_db_or_none
 from modules import display_window as dw
@@ -120,7 +120,7 @@ def load_cine_frames(
     }
 
     total = plane_size(volume, plane)
-    indices = list(range(0, total, 4))
+    indices = list(range(0, total, RESLICE_STEP))
     if indices and indices[-1] != total - 1:
         indices.append(total - 1)
 
@@ -659,8 +659,10 @@ with cine_box:
         key=f"cine_enabled_{case_id}_{plane}",
     )
 
-    # 토글을 켠 경우에만 프레임을 생성한다.
+    # 토글을 켠 경우에만 프레임을 생성한다. 플레이어는 아래에 따로 두지 않고 위쪽 영상 자리에 띄운다
+    cine_playing = False
     if cine_enabled:
+        st.caption("시네 재생 중에는 원본만 재생하고 ROI·길이 측정은 쉽니다. 끄면 원래 영상으로 돌아옵니다.")
         file_paths = tuple(s["file_path"] for s in slices)
         pixel_spacing = tuple(spacing["pixel"]) if spacing else ()
         slice_spacing = spacing["slice"] if spacing else 0.0
@@ -680,11 +682,14 @@ with cine_box:
                 lut = dw.display_lut(saved_win, win_center, win_width, win_invert)
                 frames = [lut[frame] for frame in frames]
 
-            show_cine(
-                frames,
-                fps=10,
-                height=max(500, fig_height + 80),
-            )
+            with image_box:
+                show_cine(
+                    frames,
+                    fps=10,
+                    height=max(500, fig_height + 80),
+                    start=cine_start_frame(plane, index, len(frames)),
+                )
+            cine_playing = True
 
         except (OSError, ValueError) as e:
             st.warning(f"시네 플레이어를 불러올 수 없습니다: {e}")
@@ -716,10 +721,11 @@ else:
         value_label=value_labels[col],
     )
 fig.update_layout(dragmode="lasso" if tool == "length" else "select")
-image_box.plotly_chart(
-    fig, key=FIGURE_KEY, on_select="rerun", selection_mode=("box", "lasso"),
-    config={"scrollZoom": True, "displaylogo": False},
-)
+if not cine_playing:
+    image_box.plotly_chart(
+        fig, key=FIGURE_KEY, on_select="rerun", selection_mode=("box", "lasso"),
+        config={"scrollZoom": True, "displaylogo": False},
+    )
 
 # 영상 아래 상태 줄: ROI를 지정한 경우에만 ROI 수치와 AI 추론 시간을 표시한다.
 status = []
