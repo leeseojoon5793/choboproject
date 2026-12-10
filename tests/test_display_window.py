@@ -1,6 +1,7 @@
 import numpy as np
 import pytest
 
+from modules import display_window as dw
 from modules.display_window import (
     DEFAULT_SAVED, hu_range, is_saved_window, mean_hu, preset_window, saved_window, stored_hu_range, to_hu,
     window_text,
@@ -52,3 +53,34 @@ def test_bad_inputs():
 
 def test_window_text():
     assert window_text(-600, 1500) == "W 1500 / C -600"
+
+
+def test_window_reset_when_case_changes_or_slider_value_dropped():
+    keys = ("viewer_win_center", "viewer_win_width")
+    state = {"viewer_win_case": "C001", "viewer_win_center": -600, "viewer_win_width": 1500}
+    assert not dw.window_needs_reset(state, "C001", keys)  # 같은 케이스, 값 그대로 → 유지
+    assert dw.window_needs_reset(state, "C002", keys)  # 케이스 바뀜
+    del state["viewer_win_center"], state["viewer_win_width"]  # 다른 메뉴에 다녀오면 Streamlit이 지움
+    assert dw.window_needs_reset(state, "C001", keys)
+
+
+def test_window_survives_leaving_and_returning_streamlit():
+    # 실제 Streamlit 동작으로 확인: 슬라이더를 안 그린 실행(다른 메뉴)이 끼면 값이 지워진다
+    from streamlit.testing.v1 import AppTest
+
+    def app():
+        import streamlit as st
+        from modules import display_window as dw
+        if st.checkbox("다른 메뉴", key="away"):
+            st.write("다른 메뉴")  # 판독 화면 슬라이더를 그리지 않는 실행
+        else:
+            if dw.window_needs_reset(st.session_state, "C001", ("c", "w")):
+                st.session_state["c"], st.session_state["w"] = -600, 1500
+                st.session_state["viewer_win_case"] = "C001"
+            st.slider("C", -1500, 1500, step=10, key="c")
+            st.slider("W", 10, 4000, step=10, key="w")
+
+    at = AppTest.from_function(app).run()
+    at.checkbox(key="away").check().run()
+    at.checkbox(key="away").uncheck().run()
+    assert (at.slider(key="c").value, at.slider(key="w").value) == (-600, 1500)
