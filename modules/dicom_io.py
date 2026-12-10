@@ -28,6 +28,7 @@ import pydicom
 from pydicom.dataset import Dataset, FileMetaDataset
 from pydicom.errors import InvalidDicomError
 from pydicom.uid import CTImageStorage, ExplicitVRLittleEndian, generate_uid
+from pydicom.valuerep import DSfloat
 
 # 예전 PNG를 만들 때 쓴 폐 창. 등록 케이스의 window_setting 기본값과 같다
 DEFAULT_WINDOW = {"center": -600.0, "width": 1500.0}
@@ -400,16 +401,16 @@ def dataset_from_hu(
     ds.BodyPartExamined = body_part
     ds.InstanceNumber = int(instance_number)
     if z_mm is not None:
-        ds.ImagePositionPatient = [0.0, 0.0, float(z_mm)]
-        ds.SliceLocation = float(z_mm)
+        ds.ImagePositionPatient = [_ds_number(0), _ds_number(0), _ds_number(z_mm)]
+        ds.SliceLocation = _ds_number(z_mm)
     ds.ImageOrientationPatient = [1, 0, 0, 0, 1, 0]
     if pixel_spacing_mm is not None:
-        ds.PixelSpacing = [float(pixel_spacing_mm[0]), float(pixel_spacing_mm[1])]
+        ds.PixelSpacing = [_ds_number(pixel_spacing_mm[0]), _ds_number(pixel_spacing_mm[1])]
     if slice_thickness_mm is not None:
-        ds.SliceThickness = float(slice_thickness_mm)
+        ds.SliceThickness = _ds_number(slice_thickness_mm)
     w = window_of(window)
-    ds.WindowCenter = w["center"]
-    ds.WindowWidth = w["width"]
+    ds.WindowCenter = _ds_number(w["center"])
+    ds.WindowWidth = _ds_number(w["width"])
     ds.RescaleSlope = 1
     ds.RescaleIntercept = 0
     ds.RescaleType = "HU"
@@ -423,6 +424,11 @@ def dataset_from_hu(
     ds.PixelRepresentation = 1  # 부호 있는 정수
     ds.PixelData = pixels.tobytes()
     return ds
+
+
+def _ds_number(value: float) -> DSfloat:
+    """DICOM 숫자 칸(DS)은 16글자까지라, 긴 소수(예: 1/3)는 표준 길이로 줄여 넣는다 (다른 뷰어에서도 열리게)."""
+    return DSfloat(float(value), auto_format=True)
 
 
 def to_bytes(ds: Dataset) -> bytes:

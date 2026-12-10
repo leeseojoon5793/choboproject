@@ -385,3 +385,17 @@ def test_compare_script_detects_difference_and_renumbered(tmp_path, capsys):
     Image.fromarray(arr).save(png)
     assert main(["--dicom-dir", str(dicom_dir), "--png-dir", str(png_dir), "--by-order"]) == 1
     assert "다른 픽셀 1" in capsys.readouterr().out
+
+
+def test_long_decimals_fit_dicom_number_length():
+    # DICOM 숫자 칸(DS)은 16글자까지. 1/3 같은 값도 표준 길이로 저장돼야 다른 뷰어에서 열린다
+    ds = dataset_from_hu(np.zeros((4, 4)), case_id="C001", pixel_spacing_mm=(1 / 3, 0.68359375),
+                         slice_thickness_mm=2 / 3, z_mm=-123.45678901234567, window={"center": 1 / 3, "width": 1500.123456789})
+    saved = _ds(to_bytes(ds))
+    for name in ("PixelSpacing", "ImagePositionPatient", "SliceLocation", "SliceThickness", "WindowCenter", "WindowWidth"):
+        value = saved.data_element(name).value
+        values = value if isinstance(value, (list, pydicom.multival.MultiValue)) else [value]
+        assert all(len(str(v)) <= 16 for v in values), (name, values)
+    s = read_dicom(to_bytes(ds))
+    assert s.pixel_spacing_mm == pytest.approx((1 / 3, 0.68359375), rel=1e-9)
+    assert s.z_mm == pytest.approx(-123.45678901234567, abs=1e-9)
