@@ -78,7 +78,8 @@
 - 출처: The Cancer Imaging Archive(TCIA), *Low Dose CT Image and Projection Data (LDCT-and-Projection-data)*, Version 8
 - DOI: https://doi.org/10.7937/9npb-2637
 - 라이선스: 흉부·간(복부) 영상은 CC BY 4.0. 두부 영상은 NIH 통제 접근 대상이라 사용하지 않습니다.
-- 사용 범위: Siemens SOMATOM Definition Flash 흉부 케이스. 흉부 저선량 영상은 일반 선량의 10% 수준입니다.
+- 사용 범위: 흉부 케이스 C002·C004·C012. 장비는 Siemens SOMATOM Definition Flash(C002)와 SOMATOM Definition AS+(C004·C012), 두께 1.5 mm, 커널 B50f입니다. 흉부 저선량 영상은 일반 선량의 10% 수준입니다.
+- C001은 TCIA에 저선량 영상이 없어(투영 원자료만 있음) 사용하지 않습니다.
 - 앱은 DICOM만 저장·사용합니다. 모든 영상 읽기·쓰기는 `modules/dicom_io.py` 하나를 거칩니다 ([사용 안내](docs/dicom_io.md)).
 - 처리: DICOM → CT 값(HU) 변환(RescaleSlope·RescaleIntercept) → 메모리에서 창 설정(center -600, width 1500) → 8비트 영상. 창 계산식이 예전 PNG 변환과 같아 필터·지표 실험 수치가 그대로입니다.
 - 원본 DICOM과 변환 영상은 용량 때문에 레포에 올리지 않습니다(`.gitignore`의 `raw_dicom/`, `processed_ct/`, `data/`).
