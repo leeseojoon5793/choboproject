@@ -58,11 +58,15 @@ def _firebase_login(api_key, sa_path):
         st.error("이메일과 비밀번호를 입력하세요.")
         return
     with st.spinner("로그인 중..."):
-        uid = firebase_client.sign_in(api_key, email, password)
-        if uid is None:
-            st.error("이메일 또는 비밀번호가 올바르지 않습니다.")
+        try:
+            uid = firebase_client.sign_in(api_key, email, password)
+            if uid is None:
+                st.error("이메일 또는 비밀번호가 올바르지 않습니다.")
+                return
+            role = firebase_client.get_role(firebase_client.get_db(sa_path), uid)
+        except firebase_client.AuthServiceError as e:
+            st.error(str(e))
             return
-        role = firebase_client.get_role(firebase_client.get_db(sa_path), uid)
     if role not in ROLES:
         st.error("역할이 등록되지 않은 계정입니다. 관리 담당에게 문의하세요.")
         return
