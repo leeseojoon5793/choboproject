@@ -1,18 +1,35 @@
 import base64
-import json
+from collections.abc import Callable
 
 import cv2
 import numpy as np
-import streamlit.components.v1 as components
+import streamlit as st
+
+# 관상·시상면 시네는 위치가 많아(512개) 이 간격마다 한 장씩만 프레임으로 만든다
+RESLICE_STEP = 4
 
 
-def cine_html(
+def cine_start_frame(plane: str, index: int, n_frames: int) -> int:
+    """지금 보고 있는 위치(0부터)에 해당하는 시네 첫 프레임. 관상·시상면은 RESLICE_STEP 간격 프레임 중 가까운 쪽."""
+    if n_frames <= 0:
+        raise ValueError("프레임이 한 장 이상 필요합니다.")
+    frame = index if plane == "axial" else round(index / RESLICE_STEP)
+    return min(max(int(frame), 0), n_frames - 1)
+
+
+def cine_frame_position(plane: str, frame: int, n_positions: int) -> int:
+    """시네 프레임 번호(0부터)를 판독 화면 슬라이더 위치(1부터)로. cine_start_frame의 반대."""
+    position = frame if plane == "axial" else frame * RESLICE_STEP
+    return min(max(int(position), 0), n_positions - 1) + 1
+
+
+def cine_data(
     images: list[np.ndarray],
     fps: int = 10,
     start: int = 0,
     max_size: int = 512,
-) -> str:
-    """2D 흑백 또는 RGB 컬러 영상 목록으로 시네 플레이어 HTML을 생성한다."""
+) -> dict:
+    """2D 흑백 또는 RGB 컬러 영상 목록을 시네 플레이어에 넘길 데이터(JPEG 프레임·시작·속도)로 만든다."""
     if not images:
         raise ValueError("이미지가 한 장 이상 필요합니다.")
 
@@ -75,187 +92,107 @@ def cine_html(
         image_data = base64.b64encode(encoded).decode("ascii")
         frames.append(f"data:image/jpeg;base64,{image_data}")
 
-    frame_json = json.dumps(frames)
-    initial_fps = fps if fps in (5, 10, 15, 20) else 10
+    return {
+        "frames": frames,
+        "start": int(start),
+        "fps": fps if fps in (5, 10, 15, 20) else 10,
+    }
 
-    return f"""
-<!DOCTYPE html>
-<html lang="ko">
-<head>
-<meta charset="UTF-8">
 
-<style>
-    * {{
-        box-sizing: border-box;
-    }}
-
-    body {{
-        margin: 0;
-        padding: 8px;
-        background: #0F141A;
-        color: #AAB4BE;
-        font-family: sans-serif;
-    }}
-
-    .player {{
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 8px;
-    }}
-
-    .screen {{
-        width: 100%;
-        height: 420px;
-        display: flex;
-        align-items: center;
-        justify-content: center;
-        background: #000;
-        overflow: hidden;
-    }}
-
-    img {{
-        max-width: 100%;
-        max-height: 100%;
-        object-fit: contain;
-    }}
-
-    .controls {{
-        width: 100%;
-        display: flex;
-        align-items: center;
-        gap: 10px;
-        font-size: 13px;
-    }}
-
-    button, select {{
-        background: #202832;
-        color: #D5DDE5;
-        border: 1px solid #46515D;
-        border-radius: 4px;
-        padding: 5px 10px;
-        cursor: pointer;
-    }}
-
-    input[type="range"] {{
-        flex: 1;
-        min-width: 0;
-    }}
-
-    .counter {{
-        min-width: 65px;
-        text-align: right;
-    }}
-</style>
-</head>
-
-<body>
-<div class="player">
-
-    <div class="screen">
-        <img id="frame" alt="CT slice">
-    </div>
-
-    <div class="controls">
-
-        <button id="toggle">재생</button>
-
-        <input
-            id="position"
-            type="range"
-            min="0"
-            max="{len(frames) - 1}"
-            value="{start}"
-        >
-
-        <span class="counter" id="counter">
-            {start + 1} / {len(frames)}
-        </span>
-
-        <select id="speed" aria-label="재생 속도">
-            <option value="5" {"selected" if initial_fps == 5 else ""}>5 fps</option>
-            <option value="10" {"selected" if initial_fps == 10 else ""}>10 fps</option>
-            <option value="15" {"selected" if initial_fps == 15 else ""}>15 fps</option>
-            <option value="20" {"selected" if initial_fps == 20 else ""}>20 fps</option>
-        </select>
-
-    </div>
-</div>
-
-<script>
-const frames = {frame_json};
-
-const frame = document.getElementById("frame");
-frame.src = frames[{start}];
-
-const position = document.getElementById("position");
-const counter = document.getElementById("counter");
-const toggle = document.getElementById("toggle");
-const speed = document.getElementById("speed");
-
-let current = {start};
-let timer = null;
-
-function showFrame(index) {{
-    current = index;
-    frame.src = frames[current];
-    position.value = current;
-    counter.textContent = `${{current + 1}} / ${{frames.length}}`;
-}}
-
-function pause() {{
-    if (timer !== null) {{
-        clearInterval(timer);
-        timer = null;
-    }}
-
-    toggle.textContent = "재생";
-}}
-
-function play() {{
-    pause();
-
-    toggle.textContent = "일시정지";
-
-    timer = setInterval(() => {{
-        showFrame((current + 1) % frames.length);
-    }}, 1000 / Number(speed.value));
-}}
-
-toggle.addEventListener("click", () => {{
-    if (timer === null) {{
-        play();
-    }} else {{
-        pause();
-    }}
-}});
-
-position.addEventListener("input", () => {{
-    showFrame(Number(position.value));
-}});
-
-speed.addEventListener("change", () => {{
-    if (timer !== null) {{
-        play();
-    }}
-}});
-
-document.addEventListener("keydown", (event) => {{
-    if (event.key.toLowerCase() === "n") {{
-        pause();
-        showFrame((current + 1) % frames.length);
-    }}
-
-    if (event.key.toLowerCase() === "p") {{
-        pause();
-        showFrame((current - 1 + frames.length) % frames.length);
-    }}
-}});
-</script>
-
-</body>
-</html>
+CINE_CSS = """
+.cine { display: flex; flex-direction: column; gap: 8px; padding: 8px; background: #0F141A;
+        color: #AAB4BE; font-family: sans-serif; outline: none; }
+.cine .screen { width: 100%; display: flex; align-items: center; justify-content: center;
+                background: #000; overflow: hidden; }
+.cine img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.cine .controls { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.cine button, .cine select { background: #202832; color: #D5DDE5; border: 1px solid #46515D;
+                             border-radius: 4px; padding: 5px 10px; cursor: pointer; }
+.cine input[type="range"] { flex: 1; min-width: 0; }
+.cine .counter { min-width: 65px; text-align: right; }
 """
+
+# 앱 화면 안에서 도는 플레이어. 멈추거나 직접 넘긴 프레임은 'paused'로 앱에 알려 슬라이스 위치를 맞춘다
+# (재생 중에는 알리지 않는다: 알릴 때마다 앱이 다시 그려지기 때문)
+CINE_JS = """
+export default function (component) {
+    const { data, parentElement, setTriggerValue } = component;
+    parentElement.querySelectorAll('.cine').forEach((old) => old.remove());
+
+    const frames = data.frames;
+    const root = document.createElement('div');
+    root.className = 'cine';
+    root.tabIndex = 0;
+    root.innerHTML = `
+        <div class="screen" style="height:${data.height}px"><img alt="CT slice"></div>
+        <div class="controls">
+            <button type="button">재생</button>
+            <input type="range" min="0" max="${frames.length - 1}" aria-label="시네 프레임">
+            <span class="counter"></span>
+            <select aria-label="재생 속도">
+                ${[5, 10, 15, 20].map((v) => `<option value="${v}">${v} fps</option>`).join('')}
+            </select>
+        </div>`;
+    parentElement.appendChild(root);
+
+    const img = root.querySelector('img');
+    const range = root.querySelector('input');
+    const counter = root.querySelector('.counter');
+    const toggle = root.querySelector('button');
+    const speed = root.querySelector('select');
+    speed.value = String(data.fps);
+
+    let current = data.start;
+    let timer = null;
+    let report = null;
+
+    function show(index) {
+        current = index;
+        img.src = frames[current];
+        range.value = current;
+        counter.textContent = `${current + 1} / ${frames.length}`;
+    }
+
+    function tell() {
+        // 연달아 넘길 때 한 번만 알리도록 잠깐 기다린다
+        clearTimeout(report);
+        report = setTimeout(() => setTriggerValue('paused', current), 300);
+    }
+
+    function pause() {
+        if (timer !== null) { clearInterval(timer); timer = null; }
+        toggle.textContent = '재생';
+    }
+
+    function play() {
+        pause();
+        clearTimeout(report);
+        toggle.textContent = '일시정지';
+        timer = setInterval(() => show((current + 1) % frames.length), 1000 / Number(speed.value));
+    }
+
+    toggle.addEventListener('click', () => {
+        if (timer === null) { play(); } else { pause(); tell(); }
+    });
+    range.addEventListener('input', () => { pause(); show(Number(range.value)); });
+    range.addEventListener('change', tell);
+    speed.addEventListener('change', () => { if (timer !== null) play(); });
+    // 단축키는 플레이어를 누른 뒤에만 받는다 (메모 입력 중 n·p가 먹지 않게)
+    root.addEventListener('keydown', (event) => {
+        const key = event.key.toLowerCase();
+        if (key !== 'n' && key !== 'p') return;
+        if (event.target.tagName === 'SELECT') return;
+        pause();
+        show((current + (key === 'n' ? 1 : frames.length - 1)) % frames.length);
+        tell();
+    });
+
+    show(current);
+    return () => { pause(); clearTimeout(report); };
+}
+"""
+
+_cine_player = st.components.v2.component("chobo_cine", css=CINE_CSS, js=CINE_JS)
 
 
 def show_cine(
@@ -264,12 +201,10 @@ def show_cine(
     height: int = 500,
     start: int = 0,
     max_size: int = 512,
+    key: str | None = None,
+    on_pause: Callable[[], None] | None = None,
 ) -> None:
-    """시네 플레이어를 Streamlit 화면에 표시한다."""
-    html = cine_html(
-        images,
-        fps=fps,
-        start=start,
-        max_size=max_size,
-    )
-    components.html(html, height=height, scrolling=False)
+    """시네 플레이어를 Streamlit 화면에 표시한다. 멈춘 프레임은 st.session_state[key]["paused"]로 온다."""
+    data = cine_data(images, fps=fps, start=start, max_size=max_size)
+    data["height"] = int(height) - 70  # 아래 조작 줄 높이만큼 뺀다
+    _cine_player(data=data, key=key, on_paused_change=on_pause or (lambda: None))
