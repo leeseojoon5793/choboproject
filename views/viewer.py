@@ -579,6 +579,10 @@ with cine_box:
                     pixel_spacing,
                     slice_spacing,
                 )
+            # 판독 화면과 같은 창·반전으로 재생한다 (캐시된 원본 프레임은 그대로 두고 변환표만 적용)
+            if not (dw.is_saved_window(win_center, win_width, saved_win) and not win_invert):
+                lut = dw.display_lut(saved_win, win_center, win_width, win_invert)
+                frames = [lut[frame] for frame in frames]
 
             show_cine(
                 frames,

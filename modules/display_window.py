@@ -61,6 +61,16 @@ def hu_range(center: float, width: float) -> tuple[float, float]:
     return center - width / 2, center + width / 2
 
 
+def display_lut(saved: dict, center: float, width: float, invert: bool = False) -> np.ndarray:
+    """PNG 밝기(0~255) → 화면 밝기(0~255) 변환표. 그림 대신 영상 자체를 만들어 보여 주는 곳(시네 재생)에서 쓴다."""
+    zmin, zmax = hu_range(center, width)
+    hu = to_hu(np.arange(256, dtype=np.uint8), saved).astype(np.float32)
+    shown = np.clip((hu - zmin) / (zmax - zmin), 0, 1) * 255
+    if invert:
+        shown = 255 - shown
+    return np.rint(shown).astype(np.uint8)
+
+
 def stored_hu_range(saved: dict) -> tuple[float, float]:
     """저장된 PNG가 담고 있는 HU 범위. 이 밖의 값은 저장할 때 이미 잘려서 화면에서 되살릴 수 없다."""
     return saved["center"] - saved["width"] / 2, saved["center"] + saved["width"] / 2
