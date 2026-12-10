@@ -232,6 +232,7 @@ AI 관련 테스트는 실제 모델 대신 가짜 모델을 끼워서 입출력
 | 실험 | 실행 |
 |---|---|
 | PSNR 비교 | `uv run python -m experiments.psnr_filters data/demo_dicom` |
+| 폐기종 지표 LAA-950 (저선량 잡음이 부풀린 값을 필터가 얼마나 되돌리는지) | `uv run python -m experiments.laa_filters data/demo_dicom` |
 | Otsu 이진화 비교 (Dice·다른 픽셀·덩어리 수) | `uv run python -m experiments.otsu_filters data/demo_dicom` |
 | 화질 지표 (잡음 감소율·경계 보존율) | `uv run python -m experiments.quality_filters data/demo_dicom experiments/quality_rois.json` |
 

@@ -1,5 +1,6 @@
 """CT 영상 뷰어: 케이스·슬라이스·단면 선택, 원본·결과 비교, ROI 분석, AI 폐 분할, 처리 이력 (역할 C)."""
 import html
+from pathlib import Path
 import time
 
 import numpy as np
@@ -23,8 +24,12 @@ from modules.lung_overlay import (
     lung_contours,
     lung_volumes_l,
 )
-from modules.dicom_io import apply_window
-from modules.image_source import load_slice_hu, load_volume as load_volume_dicom, slice_info, slice_info_text
+from modules.ct_quant import axial_mip, laa_index, laa_text, roi_hu_stats, roi_hu_text, windowed_roi_hu_stats
+from modules.dicom_io import apply_window, window_to_hu
+from modules.image_source import (
+    load_slice_hu, load_volume as load_volume_dicom, load_volume_hu as load_volume_hu_dicom, slice_info, slice_info_text,
+)
+from modules.paths import data_path
 from modules.permissions import can_edit
 from modules.plane_view import (
     LAYOUTS, available_planes, case_spacing, compact_corners, fit_roi, layout_height, mask_slice, position_text,
@@ -86,6 +91,12 @@ def load_info(file_path: str) -> dict:
 def load_volume(file_paths: tuple[str, ...], center: float, width: float) -> np.ndarray:
     """관상·시상면용: 횡단면 DICOM을 번호 순서대로 쌓아 케이스 창으로 바꾼 8비트 볼륨."""
     return load_volume_dicom(file_paths, {"center": center, "width": width})
+
+
+@st.cache_data(show_spinner=False, max_entries=2)
+def load_hu_volume(file_paths: tuple[str, ...]) -> np.ndarray:
+    """관상·시상면·MIP용 HU 볼륨. 메모리를 아끼려고 int16으로 둔다 (HU는 정수 범위)."""
+    return np.clip(np.rint(load_volume_hu_dicom(file_paths)), -32768, 32767).astype(np.int16)
 
 
 @st.cache_data(show_spinner=False, max_entries=4)
@@ -239,9 +250,24 @@ with right.expander("밝기·대비 (W/L)"):
     st.caption("단축키: 1 저장 창 · 2 폐 · 3 종격동 · 4 뼈 · ↑/↓ 이전·다음 슬라이스 · Home/End 처음·끝")
     stored_low, stored_high = dw.stored_hu_range(saved_win)
     st.caption(
-        "횡단면 원본은 DICOM의 HU를 그대로 그려 어떤 창이든 제대로 보입니다. "
-        f"필터 결과와 관상·시상면은 저장 창({stored_low:.0f}~{stored_high:.0f} HU)으로 계산해서 그 밖은 흰색·검은색으로만 보입니다."
+        "원본(횡단·관상·시상면)은 DICOM의 HU를 그대로 그려 어떤 창이든 제대로 보입니다. "
+        f"필터 결과는 저장 창({stored_low:.0f}~{stored_high:.0f} HU)으로 계산해서 그 밖은 흰색·검은색으로만 보입니다."
     )
+# ---------- MIP (오른쪽, 횡단면만) ----------
+# 두께 안의 슬라이스에서 픽셀마다 가장 큰 HU만 남긴다. 결절·혈관이 이어져 보여 찾기 쉽다 (흉부 CT 판독에서 쓰는 보기)
+mip_slab = 0
+if axial:
+    mip_possible = spacing is not None and len(slices) > 1
+    with right.expander("MIP (최대값 투영)"):
+        mip_slab = st.select_slider(
+            "두께 (mm)", options=[0, 5, 10, 15, 20, 30], value=0, key=f"viewer_mip_{case_id}",
+            disabled=not mip_possible, format_func=lambda v: "끔" if v == 0 else f"{v} mm",
+        )
+        if not mip_possible:
+            st.caption("슬라이스 간격이 있는 연속 시리즈에서만 쓸 수 있습니다.")
+        else:
+            st.caption("MIP는 보기용이라 결과 저장·AI 분할은 끕니다.")
+mip_on = mip_slab > 0
 win_center = st.session_state[WIN_CENTER_KEY]
 win_width = st.session_state[WIN_WIDTH_KEY]
 win_invert = st.session_state.get(WIN_INVERT_KEY, False)
@@ -258,7 +284,8 @@ if axial:
 else:
     try:
         with st.spinner("시리즈를 불러오는 중입니다..."):
-            volume = load_volume(tuple(s["file_path"] for s in slices), saved_win["center"], saved_win["width"])
+            # HU 볼륨에서 바로 단면을 잘라, 관상·시상면도 어떤 창으로든 값이 잘리지 않게 한다
+            volume = load_hu_volume(tuple(s["file_path"] for s in slices))
     except (OSError, ValueError) as e:
         st.error(f"시리즈를 불러올 수 없습니다: {e}")
         st.stop()
@@ -297,17 +324,22 @@ if axial:
     current = slices[index]
     image_id = current["image_id"]
     try:
-        original_hu = load_hu(current["file_path"])
+        if mip_on:
+            with st.spinner("MIP를 만드는 중입니다..."):
+                volume_for_mip = load_hu_volume(tuple(s["file_path"] for s in slices))
+            original_hu = axial_mip(volume_for_mip, index, mip_slab, spacing["slice"]).astype(np.float32)
+        else:
+            original_hu = load_hu(current["file_path"])
     except (OSError, ValueError) as e:
         st.error(f"영상을 열 수 없습니다: {e}")
         st.stop()
     # 필터·ROI·측정은 케이스 창으로 바꾼 8비트 영상을 그대로 쓴다 (예전 PNG와 같은 배열)
     original = apply_window(original_hu, saved_win["center"], saved_win["width"])
 else:
-    original_hu = None
     # 관상·시상면은 횡단면을 쌓아 다시 만든 화면이라 슬라이스 하나(image_id)에 묶이지 않는다
     image_id = None
-    original = reslice(volume, plane, index, spacing)
+    original_hu = reslice(volume, plane, index, spacing).astype(np.float32)
+    original = apply_window(original_hu, saved_win["center"], saved_win["width"])
 height, width = original.shape
 
 # 케이스나 단면이 바뀌면 ROI를 해제한다. 슬라이스 이동은 같은 단면이므로 유지한다.
@@ -350,7 +382,7 @@ if not axial:
     except Exception:
         mask3d = None
     mask_cut = mask_slice(mask3d, volume.shape, plane, index, spacing)
-ai_possible = measurable and (ai_ready if axial else mask_cut is not None)
+ai_possible = measurable and not mip_on and (ai_ready if axial else mask_cut is not None)
 with right:
     show_ai = st.checkbox(
         "AI 폐 분할", key="viewer_ai", disabled=not ai_possible,
@@ -366,6 +398,7 @@ with right:
 show_ai = show_ai and ai_possible
 
 contours = None
+laa = None  # (원본, 결과) 폐기종 지표
 areas = None
 ai_seconds = None
 
@@ -373,6 +406,9 @@ if show_ai and not axial:
     # 3차원 마스크는 원본 시리즈로 계산한 것이라 원본 칸에만 그린다
     contours = (lung_contours(mask_cut), None)
 
+    if mask3d is not None and mask3d.shape == volume.shape:
+        # 전체 폐의 LAA-950 (시리즈 HU 전체)
+        laa = (laa_index(volume, mask3d), None)
     if spacing is not None and mask3d is not None:
         areas = (lung_volumes_l(mask3d, spacing), None)
     else:
@@ -405,6 +441,11 @@ elif show_ai:
             )
 
         ai_seconds = (sec_before, sec_after)
+        # 원본은 진짜 HU, 결과는 창 안의 HU로 되돌려 잰다 (폐 창 하한 -1350 HU라 -950 기준은 창 안에 있다)
+        laa = (
+            laa_index(original_hu, mask_before),
+            laa_index(window_to_hu(processed, saved_win["center"], saved_win["width"]), mask_after),
+        )
 
 # ---------- ROI: 영상 위 드래그 → 숫자 입력칸에 반영 ----------
 selection = st.session_state.get(FIGURE_KEY)
@@ -494,6 +535,9 @@ if measurable and roi_selected:
     try:
         before = roi_stats(original, roi)
         after = roi_stats(processed, roi)
+        # 진짜 HU 통계: 평균 HU는 밀도, 표준편차 HU는 잡음 (CT 화질의 표준 지표)
+        before_hu = roi_hu_stats(original_hu, roi)
+        after_hu = windowed_roi_hu_stats(processed, roi, saved_win)
         roi_ok = True
     except ValueError as e:
         status_box.warning(f"ROI를 확인해 주세요: {e}")
@@ -554,7 +598,7 @@ compact = compact_corners(plane, layout)
 ai_3d_shown = bool(areas) and not axial
 
 if roi_ok:
-    measure_text = f"ROI 표준편차 {before['std']:.1f} → {after['std']:.1f}"
+    measure_text = f"잡음 {before_hu['std']:.1f} → {after_hu['std']:.1f} HU"
 elif threshold is not None:
     measure_text = f"Otsu 임계값 {threshold:.0f}"
 else:
@@ -566,7 +610,7 @@ corners = (
             f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
             f"{html.escape(str(case.get('body_part', '-')))} · {case.get('slice_thickness_mm') or '-'} mm"
         ),
-        "tr": f"{slice_text}<br>원본",
+        "tr": f"{slice_text}<br>{f'MIP {mip_slab} mm' if mip_on else '원본'}",
         "bl": ai_legend(areas[0], ai_title, ai_unit) if areas and not compact else f"{width}×{height}",
         "br": window_text,
     },
@@ -650,14 +694,14 @@ image_box.plotly_chart(
 status = []
 if roi_ok:
     status.append(
-        f"ROI {roi['w']}×{roi['h']} ({roi['x']}, {roi['y']}) · 평균 {before['mean']:.1f} → {after['mean']:.1f} "
-        f"({dw.mean_hu(before['mean'], saved_win):.0f} → {dw.mean_hu(after['mean'], saved_win):.0f} HU) · "
-        f"표준편차 {before['std']:.1f} → {after['std']:.1f}"
+        f"ROI {roi['w']}×{roi['h']} ({roi['x']}, {roi['y']}) · {roi_hu_text(before_hu, after_hu)}"
     )
 if length_text:
     status.append(f"길이 {length_text}" + ("" if spacing else " (간격 정보 없음)"))
 if compact and areas:
     status.append(ai_status_text(areas[0], ai_title, ai_unit))
+if laa:
+    status.append(("전체 폐 " if not axial else "") + laa_text(laa[0], laa[1]))
 if ai_seconds:
     status.append(f"AI 추론 {ai_seconds[0]:.2f}s / {ai_seconds[1]:.2f}s")
 if axial:
@@ -682,6 +726,9 @@ if roi_ok:
 with right:
     if not can_edit(role, uid, case):
         st.caption("이 케이스는 보기만 할 수 있습니다.")
+    elif mip_on:
+        st.button("이 결과 저장", disabled=True)
+        st.caption("MIP는 여러 장을 합친 보기라 저장하지 않습니다. MIP를 끄고 저장해 주세요.")
     elif not axial:
         # 관상·시상면은 같은 케이스·필터로 언제든 다시 만들 수 있어서, 이력은 횡단면(image_id)에만 남긴다
         st.button("이 결과 저장", disabled=True)
@@ -694,7 +741,10 @@ with right:
                 metrics = {
                     "before": {k: float(v) for k, v in before.items()},
                     "after": {k: float(v) for k, v in after.items()},
+                    "hu": {"before": before_hu, "after": after_hu},
                 }
+                if laa and laa[1] is not None:
+                    metrics["laa950"] = {"before": laa[0]["total"], "after": laa[1]["total"]}
             else:
                 metrics = {} if threshold is None else {"threshold": threshold}
             try:
@@ -721,12 +771,49 @@ else:
         algo = ALGORITHMS.get(log["algorithm"], {})
         specs = algo.get("params", {})
         std_after = log["metrics"].get("after", {}).get("std")
+        hu_metrics = log["metrics"].get("hu") or {}
+        noise_before = (hu_metrics.get("before") or {}).get("std")
+        noise_after = (hu_metrics.get("after") or {}).get("std")
+        laa_saved = log["metrics"].get("laa950") or {}
         rows.append({
             "시각": format_time(log["created_at"]),
             "필터": algo.get("label", log["algorithm"]),
             "설정": describe(specs, log["params"]),
             "ROI": "x{x} y{y} · {w}×{h}".format(**log["roi"]) if log.get("roi") else "-",
             "결과 표준편차": None if std_after is None else round(std_after, 2),
+            "잡음 (HU)": "-" if noise_after is None else f"{noise_before:.1f} → {noise_after:.1f}",
+            "LAA-950 (%)": "-" if laa_saved.get("after") is None else f"{laa_saved['before']:.1f} → {laa_saved['after']:.1f}",
             "실행자": user_label(db, log["run_by"]),
         })
     st.dataframe(pd.DataFrame(rows), hide_index=True)
+
+    # 결과 DICOM 내려받기: 원본과 같은 검사(Study)·위치로 저장돼 다른 DICOM 뷰어(3D Slicer 등)에서 원본과 겹쳐 볼 수 있다
+    downloadable = [
+        (i, log) for i, log in enumerate(logs)
+        if str(log.get("result_path", "")).endswith(".dcm") and data_path(log["result_path"]).exists()
+    ]
+    if downloadable:
+        pick_col, button_col = st.columns([3, 1], vertical_alignment="bottom")
+        chosen = pick_col.selectbox(
+            "결과 DICOM 받기", downloadable,
+            format_func=lambda item: f"{format_time(item[1]['created_at'])} · {rows[item[0]]['필터']}",
+            key=f"viewer_download_{image_id}",
+        )
+        log = chosen[1]
+        button_col.download_button(
+            "내려받기", data=data_path(log["result_path"]).read_bytes(),
+            file_name=Path(log["result_path"]).name, mime="application/dicom",
+            key=f"viewer_download_btn_{image_id}",
+        )
+
+if axial and image_id is not None:
+    # 원본 슬라이스도 받을 수 있다 (등록할 때 환자 정보를 지운 파일)
+    try:
+        original_bytes = data_path(current["file_path"]).read_bytes()
+    except OSError:
+        original_bytes = None
+    if original_bytes:
+        st.download_button(
+            "원본 슬라이스 DICOM 받기", data=original_bytes, file_name=f"{image_id}.dcm", mime="application/dicom",
+            key=f"viewer_download_original_{image_id}",
+        )

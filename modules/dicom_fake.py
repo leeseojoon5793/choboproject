@@ -22,6 +22,10 @@ def _ellipse(yy, xx, cy, cx, ry, rx):
     return ((yy - cy) / ry) ** 2 + ((xx - cx) / rx) ** 2 <= 1
 
 
+# 저선량 흉부 CT 비슷한 촬영 조건 (가짜 값)
+FAKE_SCAN = {"KVP": "120", "Exposure": "25", "CTDIvol": 1.5, "ConvolutionKernel": "B30f"}
+
+
 def phantom_hu(size: int = 128, z: float = 0.0, noise: float = 0.0, seed: int | None = 0) -> np.ndarray:
     """size×size 흉부 모형 HU(float32). z는 -1~1 사이 위치(가운데 0)로, 끝으로 갈수록 폐가 작아진다.
 
@@ -55,9 +59,13 @@ def make_slice_bytes(
     slice_thickness_mm: float = 1.0,
     series_uid: str | None = None,
     hu: np.ndarray | None = None,
+    scan: dict | None = None,
     **extra,
 ) -> bytes:
-    """가짜 CT 한 장을 DICOM bytes로. hu를 주면 모형 대신 그 배열을 쓴다. extra는 dataset_from_hu로 넘긴다."""
+    """가짜 CT 한 장을 DICOM bytes로. hu를 주면 모형 대신 그 배열을 쓴다. extra는 dataset_from_hu로 넘긴다.
+
+    scan은 헤더에 넣을 촬영 조건(KVP, Exposure, CTDIvol, ConvolutionKernel 등). 기본은 저선량 흉부 CT 비슷한 값.
+    """
     image = phantom_hu(size, z, noise, seed) if hu is None else hu
     ds = dataset_from_hu(
         image, case_id=case_id, pixel_spacing_mm=pixel_spacing_mm, slice_thickness_mm=slice_thickness_mm,
@@ -65,6 +73,8 @@ def make_slice_bytes(
         manufacturer=extra.pop("manufacturer", "SIEMENS"), model=extra.pop("model", "Somatom Definition Flash"),
         series_description=extra.pop("series_description", "FAKE PHANTOM (not patient data)"), **extra,
     )
+    for key, value in (FAKE_SCAN if scan is None else scan).items():
+        setattr(ds, key, value)
     return to_bytes(ds)
 
 
