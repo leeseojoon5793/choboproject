@@ -251,7 +251,8 @@ with right.expander("밝기·대비 (W/L)"):
     stored_low, stored_high = dw.stored_hu_range(saved_win)
     st.caption(
         "원본(횡단·관상·시상면)은 DICOM의 HU를 그대로 그려 어떤 창이든 제대로 보입니다. "
-        f"필터 결과는 저장 창({stored_low:.0f}~{stored_high:.0f} HU)으로 계산해서 그 밖은 흰색·검은색으로만 보입니다."
+        f"필터 결과는 저장 창({stored_low:.0f}~{stored_high:.0f} HU)으로 계산해서 그 밖은 흰색·검은색으로만 보입니다 "
+        "(필터 세부 설정의 'HU에서 필터 적용'을 켜면 결과도 HU로 계산)."
     )
 # ---------- MIP (오른쪽, 횡단면만) ----------
 # 두께 안의 슬라이스에서 픽셀마다 가장 큰 HU만 남긴다. 결절·혈관이 이어져 보여 찾기 쉽다 (흉부 CT 판독에서 쓰는 보기)
