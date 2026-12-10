@@ -154,7 +154,18 @@ tests/            pytest 테스트
    ```
    `uv sync`는 AI 패키지(torch, lungmask)까지 설치해서 약 1GB를 받습니다. Windows와 Linux에서는 CPU 전용 torch를 받도록 `pyproject.toml`에 설정되어 있습니다.
 
-`.streamlit/secrets.toml`이 없으면 **가짜 로그인 모드**로 실행됩니다. 사이드바에서 역할을 골라 로그인하고, 데이터는 `data/` 폴더의 JSON 파일에 저장됩니다. Firebase 없이 화면과 기능을 확인할 때 사용합니다.
+### Firebase 없이 실행 (개발 모드)
+
+`.streamlit/secrets.toml`이 없는 PC에서는 환경변수 `CHOBO_DEV_LOGIN=1`을 켜고 실행하면 **개발 모드(가짜 로그인)**가 됩니다. 비밀번호 없이 역할만 골라 로그인하고, 데이터는 `data/` 폴더의 JSON 파일에 저장됩니다. 로그인하면 모든 화면 위에 개발 모드 경고가 보입니다.
+
+```
+$env:CHOBO_DEV_LOGIN = "1"
+uv run streamlit run app.py
+```
+
+macOS·Linux 터미널에서는 `CHOBO_DEV_LOGIN=1 uv run streamlit run app.py`로 실행합니다.
+
+이 환경변수 없이 `secrets.toml`도 없으면 로그인 화면에 설정 안내만 나오고 로그인할 수 없습니다. 서버에 설정 파일이 빠진 채 배포돼도 비밀번호 없는 로그인이 열리지 않게 하기 위해서입니다. **서버에서는 이 환경변수를 켜지 마세요.**
 
 ### torch를 설치할 수 없는 환경 (예: macOS 13)
 
