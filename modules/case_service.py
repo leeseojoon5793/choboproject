@@ -1,10 +1,16 @@
+import threading
 from datetime import datetime, timezone
 from pathlib import Path
+
+from google.api_core.exceptions import FailedPrecondition
 
 from modules.case_repository import search_cases
 from modules.json_store import load_json as _load, save_json as _save
 from modules.paths import get_data_dir
 from modules.permissions import can_change_status, can_view
+
+CONFLICT_MESSAGE = "다른 사람이 먼저 이 케이스를 바꿨습니다. 새로고침한 뒤 다시 시도하세요."
+_LOCAL_LOCK = threading.Lock()
 
 
 def _now_utc_z() -> str:
@@ -26,6 +32,12 @@ def change_status(db, role, uid, case_id, new_status, reason="", assignee="",
         return False, "재검토 요청 사유를 입력하세요."
 
     base = Path(data_dir) if data_dir is not None else get_data_dir()
+    # Streamlit은 접속자마다 같은 프로세스의 스레드로 돌아서, 로컬 JSON은 읽기~저장을 한 번에 하나씩만
+    with _LOCAL_LOCK:
+        return _change_status(db, role, uid, case_id, new_status, reason, assignee, base)
+
+
+def _change_status(db, role, uid, case_id, new_status, reason, assignee, base) -> tuple[bool, str]:
     cases_path = base / "cases_local.json"
     logs_path = base / "status_logs_local.json"
 
@@ -58,10 +70,14 @@ def change_status(db, role, uid, case_id, new_status, reason="", assignee="",
 
     if db is not None:
         # 상태 변경과 이력 기록이 둘 다 되거나 둘 다 안 되게 한 번에 저장
+        # 읽은 뒤 다른 사람이 케이스를 바꿨으면 저장이 실패한다
         batch = db.batch()
-        batch.update(case_ref, updates)
+        batch.update(case_ref, updates, option=db.write_option(last_update_time=snap.update_time))
         batch.set(db.collection("status_logs").document(), log)
-        batch.commit()
+        try:
+            batch.commit()
+        except FailedPrecondition:
+            return False, CONFLICT_MESSAGE
     else:
         local_cases[case_id].update(updates)
         logs = _load(logs_path)
