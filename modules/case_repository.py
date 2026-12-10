@@ -222,6 +222,77 @@ def register_case(
     return case_data
 
 
+def register_case_series(
+    case_id: str,
+    title: str,
+    created_by: str,
+    files: list[tuple[str, bytes]],
+    image_dir: Path | None = None,
+    firestore_client=None,
+    local_db_path: Path | None = None,
+    local_images_db_path: Path | None = None,
+    data_dir: Path | None = None,
+    **case_fields,
+) -> dict:
+    """케이스와 슬라이스 여러 장(1번부터)을 등록한다.
+    중간에 실패하면 이번에 저장한 슬라이스 파일·기록과 케이스 문서를 모두 되돌린다.
+    """
+    if not files:
+        raise CaseValidationError("최소 1장 이상의 영상 파일이 필요합니다.")
+    # 하나라도 잘못된 파일이면 아무것도 저장하지 않는다
+    for name, data in files:
+        validate_image_file(name, data)
+
+    base_dir = Path(data_dir) if data_dir is not None else get_base_data_dir()
+    db_path = Path(local_db_path) if local_db_path is not None else (base_dir / "cases_local.json")
+    images_db_path = (
+        Path(local_images_db_path) if local_images_db_path is not None else (base_dir / "images_local.json")
+    )
+    target_root = Path(image_dir) if image_dir is not None else (base_dir / "low_dose_images")
+
+    case_doc = register_case(
+        case_id, title, created_by,
+        total_slices=len(files),
+        image_dir=target_root,
+        firestore_client=firestore_client,
+        local_db_path=db_path,
+        local_images_db_path=images_db_path,
+        data_dir=base_dir,
+        **case_fields,
+    )
+    saved = []
+    try:
+        for idx, (name, data) in enumerate(files, start=1):
+            saved.append(register_slice(
+                case_doc["case_id"], idx, name, data, created_by,
+                image_dir=target_root,
+                firestore_client=firestore_client,
+                local_images_db_path=images_db_path,
+                data_dir=base_dir,
+            ))
+    except Exception:
+        _rollback_series(case_doc["case_id"], saved, base_dir, firestore_client, db_path, images_db_path)
+        raise
+    return case_doc
+
+
+def _rollback_series(case_id, image_docs, base_dir, firestore_client, db_path, images_db_path) -> None:
+    for doc in image_docs:
+        (base_dir / doc["file_path"]).unlink(missing_ok=True)
+    if firestore_client is not None:
+        for doc in image_docs:
+            firestore_client.collection("images").document(doc["image_id"]).delete()
+        firestore_client.collection("cases").document(case_id).delete()
+        return
+    images = load_json(images_db_path)
+    for doc in image_docs:
+        images.pop(doc["image_id"], None)
+    save_json(images_db_path, images)
+    cases = load_json(db_path)
+    cases.pop(case_id, None)
+    save_json(db_path, cases)
+
+
 def list_cases(
     firestore_client=None,
     local_db_path: Path | None = None,
