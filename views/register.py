@@ -55,7 +55,7 @@ if submitted:
             spacing = case_doc.get("pixel_spacing_mm")
             device = " ".join(x for x in (case_doc.get("manufacturer"), case_doc.get("model")) if x) or "-"
             st.caption(
-                f"장비 {device} · 부위 {case_doc.get('body_part') or '-'} · 두께 {case_doc.get('slice_thickness_mm')} mm · "
+                f"장비 {device} · 부위 {case_doc.get('body_part') or '-'} · 두께 {case_doc.get('slice_thickness_mm') or '-'} mm · "
                 + (
                     f"픽셀 간격 {spacing[0]}×{spacing[1]} mm · 슬라이스 간격 {case_doc['slice_spacing_mm']} mm (관상·시상면 가능)"
                     if spacing else "연속 시리즈가 아니어서 관상·시상면은 열지 않습니다"

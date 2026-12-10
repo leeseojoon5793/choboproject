@@ -607,7 +607,7 @@ corners = (
     {
         "tl": html.escape(case["case_id"]) if compact else (
             f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
-            f"{html.escape(str(case.get('body_part', '-')))} · {case.get('slice_thickness_mm', '-')} mm"
+            f"{html.escape(str(case.get('body_part', '-')))} · {case.get('slice_thickness_mm') or '-'} mm"
         ),
         "tr": f"{slice_text}<br>{f'MIP {mip_slab} mm' if mip_on else '원본'}",
         "bl": ai_legend(areas[0], ai_title, ai_unit) if areas and not compact else f"{width}×{height}",
