@@ -8,6 +8,7 @@ from plotly.subplots import make_subplots
 from modules.lung_overlay import LUNG_COLORS
 
 GRAY = [[0, "black"], [1, "white"]]
+GRAY_INVERTED = [[0, "white"], [1, "black"]]
 # 영상 네 모서리 글자 위치 (PACS 오버레이처럼 영상 위에 검사·처리 정보를 깔아 둔다)
 CORNERS = {
     "tl": dict(x=0.01, y=0.99, xanchor="left", yanchor="top", align="left"),
@@ -28,6 +29,9 @@ def build_compare_figure(
     corners: tuple[dict, dict] | None = None,
     height: int = 460,
     line: dict | None = None,
+    zranges: tuple | None = None,
+    invert: bool = False,
+    value_labels: tuple[str, str] = ("밝기", "밝기"),
 ) -> go.Figure:
     """원본과 결과를 나란히 그린다. 두 칸은 확대·이동이 같이 움직이고, ROI가 있으면 노란 사각형을 그린다.
 
@@ -36,6 +40,8 @@ def build_compare_figure(
     corners는 (원본 칸, 결과 칸)의 네 모서리 글자로 {"tl", "tr", "bl", "br"} 중 필요한 것만 넣는다.
     corners를 주면 labels 대신 이것을 그린다. 줄바꿈은 "<br>".
     line은 길이 측정선 {"x0", "y0", "x1", "y1", "text"}로, 두 칸에 같이 그린다.
+    zranges는 (원본 칸, 결과 칸)의 표시 밝기 범위 (zmin, zmax)로, 밝기·대비 조절용이다. None이면 0~255.
+    invert가 True면 흑백을 뒤집어 그린다. 둘 다 색만 바꾸고 영상 값과 마우스를 올렸을 때 보이는 밝기는 그대로다.
     """
     fig = make_subplots(rows=1, cols=2, shared_xaxes="all", shared_yaxes="all", horizontal_spacing=0.01)
     for col, img in enumerate((original, processed), start=1):
@@ -45,6 +51,8 @@ def build_compare_figure(
             label=labels[col - 1],
             corner_texts=corners[col - 1] if corners is not None else None,
             border=PANEL_BORDERS[col - 1], line=line,
+            zrange=zranges[col - 1] if zranges is not None else None, invert=invert,
+            value_label=value_labels[col - 1],
         )
     return _finish(fig, height)
 
@@ -52,23 +60,28 @@ def build_compare_figure(
 def build_single_figure(
     img: np.ndarray, roi: dict | None = None, contour: dict | None = None,
     corners: dict | None = None, label: str = "", border: str = PANEL_BORDERS[0], height: int = 650,
-    line: dict | None = None,
+    line: dict | None = None, zrange: tuple | None = None, invert: bool = False, value_label: str = "밝기",
 ) -> go.Figure:
     """영상 한 장을 크게 그린다(1×1). ROI·윤곽선·모서리 글자는 build_compare_figure의 한 칸과 같다."""
     fig = make_subplots(rows=1, cols=1)
-    _add_panel(fig, 1, img, roi, contour=contour, label=label, corner_texts=corners, border=border, line=line)
+    _add_panel(
+        fig, 1, img, roi, contour=contour, label=label, corner_texts=corners, border=border, line=line,
+        zrange=zrange, invert=invert, value_label=value_label,
+    )
     return _finish(fig, height)
 
 
 def _add_panel(
     fig: go.Figure, col: int, img: np.ndarray, roi: dict | None,
     contour: dict | None, label: str, corner_texts: dict | None, border: str, line: dict | None = None,
+    zrange: tuple | None = None, invert: bool = False, value_label: str = "밝기",
 ) -> None:
     """영상 한 칸: 히트맵, ROI 사각형, 폐 윤곽선, 모서리 글자, 테두리."""
+    zmin, zmax = zrange if zrange is not None else (0, 255)
     fig.add_trace(
         go.Heatmap(
-            z=img, colorscale=GRAY, zmin=0, zmax=255, showscale=False,
-            hovertemplate="x=%{x}, y=%{y}, 밝기=%{z}<extra></extra>",
+            z=img, colorscale=GRAY_INVERTED if invert else GRAY, zmin=zmin, zmax=zmax, showscale=False,
+            hovertemplate=f"x=%{{x}}, y=%{{y}}, {value_label}=%{{z}}<extra></extra>",
         ),
         row=1, col=col,
     )
