@@ -46,6 +46,11 @@ def export_continuous_series(
     width: float = 1500.0,
 ) -> dict:
     """지정 구간의 연속 슬라이스를 PNG로 저장하고 metadata.json을 생성한다."""
+    if step < 1:
+        raise ValueError(f"step은 1 이상이어야 합니다: {step}")
+    if start_slice > end_slice:
+        raise ValueError(f"시작 번호({start_slice})가 끝 번호({end_slice})보다 큽니다.")
+
     items = []
     for p in dicom_dir.rglob("*.dcm"):
         ds = pydicom.dcmread(p)
@@ -57,6 +62,11 @@ def export_continuous_series(
 
     pixel_spacing, raw_slice_spacing = extract_spacing_metadata(items[0][1], items[1][1])
     selected = [it for it in items if start_slice <= it[0] <= end_slice][::step]
+    if not selected:
+        raise ValueError(
+            f"{start_slice}~{end_slice}번에 해당하는 슬라이스가 없습니다. "
+            f"이 시리즈는 {items[0][0]}~{items[-1][0]}번입니다."
+        )
     effective_slice_spacing = round(raw_slice_spacing * step, 4)
 
     out_dir.mkdir(parents=True, exist_ok=True)
