@@ -250,8 +250,8 @@ with right.expander("밝기·대비 (W/L)"):
     st.caption("단축키: 1 저장 창 · 2 폐 · 3 종격동 · 4 뼈 · ↑/↓ 이전·다음 슬라이스 · Home/End 처음·끝")
     stored_low, stored_high = dw.stored_hu_range(saved_win)
     st.caption(
-        "횡단면 원본은 DICOM의 HU를 그대로 그려 어떤 창이든 제대로 보입니다. "
-        f"필터 결과와 관상·시상면은 저장 창({stored_low:.0f}~{stored_high:.0f} HU)으로 계산해서 그 밖은 흰색·검은색으로만 보입니다."
+        "원본(횡단·관상·시상면)은 DICOM의 HU를 그대로 그려 어떤 창이든 제대로 보입니다. "
+        f"필터 결과는 저장 창({stored_low:.0f}~{stored_high:.0f} HU)으로 계산해서 그 밖은 흰색·검은색으로만 보입니다."
     )
 # ---------- MIP (오른쪽, 횡단면만) ----------
 # 두께 안의 슬라이스에서 픽셀마다 가장 큰 HU만 남긴다. 결절·혈관이 이어져 보여 찾기 쉽다 (흉부 CT 판독에서 쓰는 보기)
@@ -629,7 +629,7 @@ corners = (
     {
         "tl": html.escape(case["case_id"]) if compact else (
             f"{html.escape(case['case_id'])}<br>{html.escape(case.get('title', ''))}<br>"
-            f"{html.escape(str(case.get('body_part', '-')))} · {case.get('slice_thickness_mm', '-')} mm"
+            f"{html.escape(str(case.get('body_part', '-')))} · {case.get('slice_thickness_mm') or '-'} mm"
         ),
         "tr": f"{slice_text}<br>{f'MIP {mip_slab} mm' if mip_on else '원본'}",
         "bl": ai_legend(areas[0], ai_title, ai_unit) if areas and not compact else f"{width}×{height}",

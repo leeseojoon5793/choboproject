@@ -88,7 +88,10 @@ def make_series_bytes(
     seed: int | None = 0,
     shuffle: bool = False,
 ) -> list[bytes]:
-    """한 시리즈(같은 SeriesInstanceUID)를 n장 만든다. shuffle=True면 순서를 섞어서 돌려준다 (정렬 확인용)."""
+    """한 시리즈(같은 SeriesInstanceUID)를 n장 만든다. shuffle=True면 순서를 섞어서 돌려준다 (정렬 확인용).
+
+    실제 CT처럼 1번이 머리 쪽이다: 1번 z가 start_z_mm이고 번호가 늘수록 z가 작아진다 (DICOM z는 머리 쪽으로 커짐).
+    """
     if n < 1:
         raise ValueError("장 수는 1 이상이어야 합니다.")
     series_uid = generate_uid()
@@ -97,7 +100,7 @@ def make_series_bytes(
         rel = 0.0 if n == 1 else (2 * i / (n - 1) - 1)
         items.append(make_slice_bytes(
             case_id=case_id, size=size, z=rel, instance_number=i + 1,
-            z_mm=start_z_mm + i * slice_spacing_mm, noise=noise,
+            z_mm=start_z_mm - i * slice_spacing_mm, noise=noise,
             seed=None if seed is None else seed + i, series_uid=series_uid,
             slice_thickness_mm=slice_spacing_mm,
         ))
