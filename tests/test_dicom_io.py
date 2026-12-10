@@ -206,7 +206,7 @@ def test_series_sorted_by_position_with_spacing():
 
     assert s.volume.shape == (6, 32, 32)
     assert [x.instance_number for x in s.slices] == [1, 2, 3, 4, 5, 6]
-    assert [x.z_mm for x in s.slices] == sorted(x.z_mm for x in s.slices)
+    assert [x.z_mm for x in s.slices] == sorted((x.z_mm for x in s.slices), reverse=True)  # 머리 쪽부터
     assert s.spacing() == {"pixel": [0.7, 0.7], "slice": 2.5}
 
 
