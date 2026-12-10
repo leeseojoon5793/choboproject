@@ -1,10 +1,14 @@
+import io
 import re
 from pathlib import Path
 import cv2
 import numpy as np
+from PIL import Image, UnidentifiedImageError
 
 ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg"}
 MAX_FILE_SIZE_BYTES = 20 * 1024 * 1024  # 20MB
+# CT 슬라이스는 보통 512×512. PNG는 압축이 잘 돼서 용량만으로는 큰 영상을 막지 못한다
+MAX_IMAGE_DIMENSION = 4096
 MIN_IMAGE_DIMENSION = 64
 CASE_ID_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
@@ -39,6 +43,22 @@ def validate_case_id(
     return cleaned
 
 
+def check_image_dimensions(file_bytes: bytes) -> tuple[int, int]:
+    """영상을 전부 풀기 전에 파일 머리 부분만 읽어 (가로, 세로)를 확인한다. 너무 크면 거부한다."""
+    try:
+        with Image.open(io.BytesIO(file_bytes)) as header:
+            width, height = header.size
+    except Image.DecompressionBombError:
+        width = height = MAX_IMAGE_DIMENSION + 1
+    except (UnidentifiedImageError, OSError):
+        raise CaseValidationError("손상되었거나 올바른 이미지 파일이 아닙니다.")
+    if width > MAX_IMAGE_DIMENSION or height > MAX_IMAGE_DIMENSION:
+        raise CaseValidationError(
+            f"이미지 해상도가 너무 큽니다. 최대 {MAX_IMAGE_DIMENSION}x{MAX_IMAGE_DIMENSION}까지 올릴 수 있습니다."
+        )
+    return width, height
+
+
 def validate_image_file(file_name: str, file_bytes: bytes) -> dict:
     """OpenCV를 사용해 업로드된 이미지의 확장자, 용량, 디코딩 가능 여부, 최소 해상도를 검증한다."""
     if not file_name or not isinstance(file_name, str):
@@ -56,6 +76,7 @@ def validate_image_file(file_name: str, file_bytes: bytes) -> dict:
     if len(file_bytes) > MAX_FILE_SIZE_BYTES:
         raise CaseValidationError("파일 크기가 20MB를 초과합니다.")
 
+    check_image_dimensions(file_bytes)
     buf = np.frombuffer(file_bytes, dtype=np.uint8)
     decoded = cv2.imdecode(buf, cv2.IMREAD_UNCHANGED)
     if decoded is None or decoded.size == 0:

@@ -12,6 +12,7 @@ from algorithms.recommend import (
     generate_candidates
 )
 from modules.case_service import list_visible_cases
+from modules.case_validator import CaseValidationError, check_image_dimensions
 from modules.db import get_db_or_none
 from modules.paths import data_path
 from modules.slice_repository import list_slices
@@ -304,6 +305,12 @@ def _load_uploaded_image():
 
     if uploaded_file is None:
         st.caption("PNG 또는 JPG 영상을 업로드해 주세요.")
+        return None, None
+
+    try:
+        check_image_dimensions(uploaded_file.getvalue())
+    except CaseValidationError as e:
+        st.error(str(e))
         return None, None
 
     file_bytes = np.frombuffer(
