@@ -8,7 +8,7 @@ from modules.db import get_db_or_none
 from modules.memo_ui import memo_panel
 from modules.paths import get_data_dir
 from modules.status_ui import status_panel
-from modules.ui import STATUS_LABELS, format_time, status_text, user_label
+from modules.ui import STATUS_LABELS, format_time, plain_text, status_text, user_label
 
 
 def get_status_logs(db, case_id):
@@ -178,14 +178,14 @@ def _status_history(db, case_id):
         st.write(f"{status_text(log.get('from_status', '-'))} → {status_text(log.get('to_status', '-'))}")
         st.caption(
             f"{user_label(db, log.get('changed_by'))} · {format_time(log.get('created_at'))}"
-            f" · 사유: {log.get('reason') or '-'}"
+            f" · 사유: {plain_text(log.get('reason') or '-')}"
         )
 
 
 def _case_detail(db, role, uid, case):
     case_id = case["case_id"]
-    st.subheader(case.get("title", case_id))
-    st.caption(f"{case_id} · {case.get('body_part', '-')} · 슬라이스 {case.get('total_slices', '-')}장")
+    st.subheader(plain_text(case.get("title", case_id)))
+    st.caption(f"{case_id} · {plain_text(case.get('body_part', '-'))} · 슬라이스 {case.get('total_slices', '-')}장")
 
     if st.button("영상 보기", key=f"view_{case_id}", icon=":material/image:", type="primary", width="stretch"):
         st.session_state["selected_case_id"] = case_id
