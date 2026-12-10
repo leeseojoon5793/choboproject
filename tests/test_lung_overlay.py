@@ -1,14 +1,19 @@
 import numpy as np
 import pytest
 
-from modules.lung_overlay import LUNG_COLORS, lung_areas, lung_contours
+from modules.lung_overlay import (
+    LUNG_COLORS,
+    lung_areas,
+    lung_contours,
+    overlay_contours,
+)
 from modules.viewer_figure import build_compare_figure
 
 
 def make_mask():
     mask = np.zeros((20, 20), np.uint8)
-    mask[2:10, 3:8] = 1     # 8×5 = 40픽셀
-    mask[5:15, 12:18] = 2   # 10×6 = 60픽셀
+    mask[2:10, 3:8] = 1
+    mask[5:15, 12:18] = 2
     return mask
 
 
@@ -113,3 +118,65 @@ def test_lung_volumes_rejects_invalid_spacing():
 
     with pytest.raises(ValueError):
         lung_volumes_l(mask, {"pixel": [0.5, 0.5], "slice": 0})
+
+
+def test_overlay_contours_output_shape_and_dtype():
+    gray = np.full((20, 20), 100, dtype=np.uint8)
+
+    result = overlay_contours(gray, make_mask())
+
+    assert result.shape == (20, 20, 3)
+    assert result.dtype == np.uint8
+
+
+def test_overlay_contours_preserves_gray_where_mask_is_empty():
+    gray = np.full((20, 20), 100, dtype=np.uint8)
+    mask = make_mask()
+
+    result = overlay_contours(gray, mask)
+
+    # 마스크가 없는 영역은 원래 회색값을 그대로 유지한다.
+    assert np.array_equal(result[0, 0], [100, 100, 100])
+    assert np.array_equal(result[19, 19], [100, 100, 100])
+
+
+def test_overlay_contours_draws_right_and_left_lung_colors():
+    gray = np.zeros((20, 20), dtype=np.uint8)
+
+    result = overlay_contours(gray, make_mask())
+
+    right_color = tuple(
+        int(LUNG_COLORS[1][index:index + 2], 16)
+        for index in (1, 3, 5)
+    )
+    left_color = tuple(
+        int(LUNG_COLORS[2][index:index + 2], 16)
+        for index in (1, 3, 5)
+    )
+
+    assert np.any(np.all(result == right_color, axis=2))
+    assert np.any(np.all(result == left_color, axis=2))
+
+
+def test_overlay_contours_rejects_size_mismatch():
+    gray = np.zeros((20, 20), dtype=np.uint8)
+    mask = np.zeros((10, 10), dtype=np.uint8)
+
+    with pytest.raises(ValueError):
+        overlay_contours(gray, mask)
+
+
+def test_overlay_contours_rejects_invalid_gray_image():
+    with pytest.raises(ValueError):
+        overlay_contours(
+            np.zeros((20, 20, 3), dtype=np.uint8),
+            make_mask(),
+        )
+
+
+def test_overlay_contours_rejects_non_uint8_gray_image():
+    with pytest.raises(ValueError):
+        overlay_contours(
+            np.zeros((20, 20), dtype=np.float32),
+            make_mask(),
+        )
