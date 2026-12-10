@@ -146,7 +146,7 @@ def test_slices_numbered_by_position_not_file_name(tmp_path):
     files = [("a.dcm", _png(3)), ("b.dcm", _png(1)), ("c.dcm", _png(2))]
     _register(tmp_path, files)
     images = load_json(tmp_path / "images_local.json")
-    assert [images[f"C010_{i:03d}"]["z_position"] for i in (1, 2, 3)] == [1.0, 2.0, 3.0]
+    assert [images[f"C010_{i:03d}"]["z_position"] for i in (1, 2, 3)] == [3.0, 2.0, 1.0]  # 머리 쪽(z 큰 쪽)이 1번
 
 
 def test_scan_info_read_from_dicom(tmp_path):
@@ -196,3 +196,12 @@ def test_saved_files_are_anonymized(tmp_path):
     saved = pydicom.dcmread(tmp_path / "low_dose_images" / "C010" / "001.dcm")
     assert str(saved.PatientName) == "C010" and saved.PatientID == "C010"
     assert "PatientBirthDate" not in saved and "InstitutionName" not in saved
+
+
+def test_missing_thickness_is_not_invented(tmp_path):
+    import pydicom, io
+    ds = pydicom.dcmread(io.BytesIO(_png(1)))
+    del ds.SliceThickness
+    buf = io.BytesIO(); ds.save_as(buf, enforce_file_format=True)
+    case = _register(tmp_path, [("a.dcm", buf.getvalue())])
+    assert case["slice_thickness_mm"] is None

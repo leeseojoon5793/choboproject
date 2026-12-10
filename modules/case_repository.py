@@ -135,7 +135,7 @@ def register_case(
     manufacturer: str = "SIEMENS",
     model: str = "Somatom Definition Flash",
     body_part: str = "CHEST",
-    slice_thickness_mm: float = 1.5,
+    slice_thickness_mm: float | None = 1.5,
     pixel_spacing_mm: list[float] | tuple[float, float] | None = None,
     slice_spacing_mm: float | int | None = None,
     total_slices: int = 1,
@@ -180,7 +180,7 @@ def register_case(
         "manufacturer": manufacturer,
         "model": model,
         "body_part": body_part,
-        "slice_thickness_mm": float(slice_thickness_mm),
+        "slice_thickness_mm": None if slice_thickness_mm is None else float(slice_thickness_mm),
         "pixel_spacing_mm": cleaned_pixel_spacing,
         "slice_spacing_mm": cleaned_slice_spacing,
         "total_slices": int(total_slices),
@@ -302,8 +302,9 @@ def _prepare_series(files: list[tuple[str, bytes]]) -> tuple[list[tuple[str, byt
     if len({ct.sop_uid for ct in cts}) != len(cts):
         raise CaseValidationError("같은 슬라이스 파일이 두 번 들어 있습니다.")
 
+    # DICOM z는 머리 쪽으로 커진다. 머리 쪽을 1번으로 둬야 관상·시상면이 위아래 바로 선다 (InstanceNumber 관례와 같음)
     order = sorted(range(len(cts)), key=lambda i: (
-        cts[i].z_mm is None, cts[i].z_mm if cts[i].z_mm is not None else 0.0,
+        cts[i].z_mm is None, -cts[i].z_mm if cts[i].z_mm is not None else 0.0,
         cts[i].instance_number if cts[i].instance_number is not None else 0, i,
     ))
     files = [files[i] for i in order]
@@ -316,8 +317,8 @@ def _prepare_series(files: list[tuple[str, bytes]]) -> tuple[list[tuple[str, byt
         "body_part": first.body_part or "",
         "window_setting": dict(DEFAULT_WINDOW),
     }
-    if first.slice_thickness_mm is not None:
-        scan["slice_thickness_mm"] = first.slice_thickness_mm
+    # 헤더에 두께가 없으면 지어내지 않고 비워 둔다 (화면에는 "-")
+    scan["slice_thickness_mm"] = first.slice_thickness_mm
     slice_spacing = _continuous_spacing([ct.z_mm for ct in cts])
     if first.pixel_spacing_mm is not None and slice_spacing is not None:
         scan["pixel_spacing_mm"] = list(first.pixel_spacing_mm)
@@ -332,7 +333,7 @@ def _continuous_spacing(zs: list) -> float | None:
     """
     if len(zs) < 2 or any(z is None for z in zs):
         return None
-    gaps = [b - a for a, b in zip(zs, zs[1:])]
+    gaps = [abs(b - a) for a, b in zip(zs, zs[1:])]
     if min(gaps) <= 0:
         raise CaseValidationError("같은 위치의 슬라이스가 두 장 이상 있습니다.")
     gaps.sort()

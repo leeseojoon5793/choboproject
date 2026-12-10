@@ -187,7 +187,7 @@ def _case_detail(db, role, uid, case):
     with info:
         st.write(f"제조사: {case.get('manufacturer', '-')}")
         st.write(f"모델: {case.get('model', '-')}")
-        st.write(f"슬라이스 두께: {case.get('slice_thickness_mm', '-')} mm")
+        st.write(f"슬라이스 두께: {case.get('slice_thickness_mm') or '-'} mm")
         px_sp = case.get("pixel_spacing_mm")
         px_label = f"{px_sp[0]} x {px_sp[1]} mm" if isinstance(px_sp, (list, tuple)) and len(px_sp) == 2 else "-"
         st.write(f"픽셀 간격: {px_label}")
