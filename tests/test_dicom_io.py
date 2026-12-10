@@ -324,3 +324,64 @@ def test_window_to_hu_inverts_apply_window():
         window_to_hu(hu)
     with pytest.raises(ValueError):
         window_to_hu(img, 0, 0)
+
+
+# ---------- 잘못 만들어진 파일 ----------
+
+def test_header_claims_larger_image_than_data():
+    ds = _ds(make_slice_bytes(size=16))
+    ds.Rows, ds.Columns = 4000, 4000  # 헤더만 크고 실제 데이터는 16×16
+    with pytest.raises(DicomError, match="영상 데이터를 읽을 수 없습니다"):
+        check_upload(to_bytes(ds))
+
+
+def test_zero_size_header_rejected():
+    ds = _ds(make_slice_bytes(size=16))
+    ds.Rows = 0
+    with pytest.raises(DicomError, match="크기 정보"):
+        check_upload(to_bytes(ds))
+
+
+def test_garbage_rescale_values_fall_back():
+    ds = _ds(make_slice_bytes(hu=np.array([[100.0]])))
+    # 잘못 만든 파일처럼 숫자 칸에 글자를 넣는다 (pydicom은 DS 칸에 직접 넣는 것을 막아서 문자 칸으로 넣는다)
+    ds[0x00281053] = pydicom.DataElement(0x00281053, "LO", "abc")  # RescaleSlope
+    ds[0x00281052] = pydicom.DataElement(0x00281052, "LO", "")  # RescaleIntercept
+    assert read_dicom(to_bytes(ds)).hu.tolist() == [[100.0]]
+
+
+# ---------- DICOM·PNG 비교 스크립트 ----------
+
+def _write_case(tmp_path, n=3, rename=False):
+    dicom_dir, png_dir = tmp_path / "dcm", tmp_path / "png"
+    dicom_dir.mkdir()
+    png_dir.mkdir()
+    for i, data in enumerate(make_series_bytes(n, size=32, noise=200, seed=4), start=1):
+        (dicom_dir / f"IM{i}.dcm").write_bytes(data)
+        ds = _ds(data)
+        number = i + 10 if rename else int(ds.InstanceNumber)
+        dicom_to_windowed_png(ds).save(png_dir / f"C900_low_slice_{number:03d}.png")
+    return dicom_dir, png_dir
+
+
+def test_compare_script_reports_equal(tmp_path, capsys):
+    from scripts.compare_dicom_png import main
+
+    dicom_dir, png_dir = _write_case(tmp_path)
+    assert main(["--dicom-dir", str(dicom_dir), "--png-dir", str(png_dir)]) == 0
+    assert "3쌍 중 3쌍 같음" in capsys.readouterr().out
+
+
+def test_compare_script_detects_difference_and_renumbered(tmp_path, capsys):
+    from scripts.compare_dicom_png import main
+
+    dicom_dir, png_dir = _write_case(tmp_path, rename=True)
+    assert main(["--dicom-dir", str(dicom_dir), "--png-dir", str(png_dir)]) == 1  # 번호가 안 맞음
+    assert main(["--dicom-dir", str(dicom_dir), "--png-dir", str(png_dir), "--by-order"]) == 0
+
+    png = sorted(png_dir.glob("*.png"))[0]
+    arr = np.array(Image.open(png))
+    arr[0, 0] = 255 - arr[0, 0]
+    Image.fromarray(arr).save(png)
+    assert main(["--dicom-dir", str(dicom_dir), "--png-dir", str(png_dir), "--by-order"]) == 1
+    assert "다른 픽셀 1" in capsys.readouterr().out

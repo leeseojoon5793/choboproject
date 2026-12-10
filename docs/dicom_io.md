@@ -76,6 +76,7 @@ info = read_dicom(data_path(current["file_path"])).info()              # 장비�
 ```
 
 - `st.cache_data`의 키가 되도록 창 값은 숫자로 넘긴다.
+- HU 볼륨은 float32라 512×512 한 장에 1MB다(200장이면 약 200MB). 캐시 `max_entries`를 작게 둔다. 60장 읽기는 약 0.2초.
 - 판독 화면 W/L(#133)을 쓰면 `volume_hu`를 바로 써서 HU 표시를 PNG 되돌림 없이 할 수 있다.
 
 ### 보명: AI에 HU 바로 입력, 3D 마스크 재계산, 실험 스크립트
@@ -88,7 +89,13 @@ volume_hu = read_series(paths).volume    # 3D 마스크 계산
 img = load_image(path, DEFAULT_WINDOW)   # 실험 스크립트의 Image.open(...).convert("L") 자리 → 예전 PNG와 같은 배열
 ```
 
-- 실험 수치 일치 확인: 같은 DICOM에서 `load_image(path, DEFAULT_WINDOW)`와 예전 PNG(`np.array(Image.open(png))`)가 `np.array_equal`이면 끝.
+- 실험 수치 일치 확인은 스크립트 한 번으로 된다. 모두 같으면 종료 코드 0:
+
+  ```powershell
+  uv run python -m scripts.compare_dicom_png --dicom-dir <원본 DICOM 폴더> --png-dir data/demo_pngs --pattern "C002_low_slice_*.png"
+  ```
+
+  PNG 이름 끝 번호와 DICOM의 InstanceNumber로 짝짓는다. 번호를 새로 매긴 PNG면 `--by-order`를 붙인다.
 - AI 입력은 이제 창에 잘리지 않은 HU라 예전(PNG 되돌림)과 마스크가 조금 다를 수 있다. 이건 정상이고, 일치도(Dice)로 차이를 기록한다.
 
 ## 테스트·개발용 가짜 DICOM
