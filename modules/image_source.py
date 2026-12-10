@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from modules.ct_quant import scan_conditions, scan_conditions_text
 from modules.dicom_io import DicomError, apply_window, read_dicom, read_header, window_of
 from modules.paths import data_path
 
@@ -65,6 +66,7 @@ def slice_info(file_path: str) -> dict:
         "slice_thickness_mm": num(ds.get("SliceThickness")),
         "pixel_spacing_mm": [num(spacing[0]), num(spacing[1])] if spacing is not None and len(spacing) >= 2 else None,
         "z_mm": z,
+        "scan": scan_conditions(ds),
     }
 
 
@@ -84,4 +86,7 @@ def slice_info_text(info: dict) -> str:
         parts.append(f"간격 {fmt(spacing[0])}×{fmt(spacing[1])} mm")
     if info.get("z_mm") is not None:
         parts.append(f"위치 {fmt(info['z_mm'])} mm")
+    scan_text = scan_conditions_text(info.get("scan") or {})
+    if scan_text:
+        parts.append(scan_text)
     return " · ".join(parts) or "촬영 정보 없음"

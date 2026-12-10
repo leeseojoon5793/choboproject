@@ -38,6 +38,17 @@ DICOM 파일 ──read_dicom──▶ HU (float32) ──apply_window──▶ 
 | AI: 원본 HU 바로 입력, 3차원 마스크 다시 만들기 | `algorithms/lung_seg.py`, `scripts/build_lung_mask.py` |
 | 실험 스크립트 DICOM 입력, 실험용 짝 만들기 | `experiments/*.py`, `scripts/prepare_dicom_pairs.py` |
 
+### DICOM이라서 생긴 판독 기능 (`modules/ct_quant.py`)
+
+| 기능 | 화면 |
+|---|---|
+| ROI HU 통계: 평균 HU(밀도), 표준편차 HU(잡음)와 필터 전후 변화율 | 판독 상태 줄, 처리 이력 "잡음 (HU)" |
+| 폐기종 지표 LAA-950: AI 폐 영역에서 -950 HU 미만 비율 (횡단면은 원본→결과, 관상·시상면은 전체 폐) | AI 폐 분할을 켜면 상태 줄 |
+| 촬영 조건: kVp, mAs, CTDIvol, 재구성 커널 | 판독 상태 줄, 추천 화면 |
+| 결과·원본 DICOM 내려받기 (다른 DICOM 뷰어에서 원본과 겹쳐 보기) | 처리 이력 아래 |
+| 관상·시상면도 진짜 HU (어떤 창이든 값이 잘리지 않음) | 판독 |
+| MIP(최대값 투영) 5~30 mm | 판독 오른쪽 "MIP" |
+
 예전 PNG로 등록된 케이스는 화면에서 "원본 DICOM으로 다시 등록해 주세요"가 나옵니다.
 
 ## 직접 쓸 때 예시

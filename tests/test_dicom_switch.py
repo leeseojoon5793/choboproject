@@ -123,3 +123,31 @@ def ds_bytes(ds):
     from modules.dicom_io import to_bytes
 
     return to_bytes(ds)
+
+
+def test_laa_experiment_filters_bring_low_dose_closer(tmp_path, capsys):
+    # 잡음 때문에 부풀려진 저선량 LAA-950이 필터로 일반 선량 쪽으로 돌아오는지
+    from experiments.laa_filters import evaluate, main
+    from experiments.psnr_filters import find_pairs
+
+    folder = tmp_path / "laa"
+    folder.mkdir()
+    rng = np.random.default_rng(0)
+    full = phantom_hu(96)
+    full[full == -850] = -900  # 폐를 -950 근처에 두어 잡음 영향이 드러나게
+    for i in (1, 2):
+        low = full + rng.normal(0, 70, full.shape)
+        (folder / f"C900_full_slice_{i:03d}.dcm").write_bytes(make_slice_bytes(hu=full, instance_number=i))
+        (folder / f"C900_low_slice_{i:03d}.dcm").write_bytes(make_slice_bytes(hu=low, instance_number=i))
+
+    def fake_segment(hu):
+        return np.where(np.isclose(hu, -900), 1, 0).astype(np.uint8)
+
+    rows = {r["name"]: r for r in evaluate(find_pairs(folder), segment=fake_segment)}
+    assert rows["일반 선량 (기준)"]["laa"] == 0
+    raw = rows["처리 안 함 (저선량 그대로)"]
+    assert raw["laa"] > 10  # 잡음이 LAA를 부풀림
+    best = min(r["diff"] for name, r in rows.items() if name not in ("일반 선량 (기준)", "처리 안 함 (저선량 그대로)"))
+    assert best < raw["diff"] / 2  # 필터가 기준에 훨씬 가깝게
+    main(folder, segment=fake_segment)
+    assert "기준과 차이" in capsys.readouterr().out

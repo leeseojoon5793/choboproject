@@ -60,6 +60,8 @@ def test_slice_info_and_text(data_dir):
                                                      slice_thickness_mm=1.0))
     info = slice_info(rel)
     assert info == {"manufacturer": "SIEMENS", "model": "Somatom Definition Flash", "slice_thickness_mm": 1.0,
-                    "pixel_spacing_mm": [0.7, 0.7], "z_mm": -120.5}
-    assert slice_info_text(info) == "SIEMENS Somatom Definition Flash · 두께 1 mm · 간격 0.7×0.7 mm · 위치 -120.5 mm"
+                    "pixel_spacing_mm": [0.7, 0.7], "z_mm": -120.5,
+                    "scan": {"kvp": 120.0, "mas": 25.0, "ma": None, "ctdi_vol": 1.5, "kernel": "B30f"}}
+    assert slice_info_text(info) == ("SIEMENS Somatom Definition Flash · 두께 1 mm · 간격 0.7×0.7 mm · 위치 -120.5 mm · "
+                                     "120 kVp · 25 mAs · CTDIvol 1.50 mGy · 커널 B30f")
     assert slice_info_text({}) == "촬영 정보 없음"
