@@ -83,3 +83,12 @@ def window_text(center: float, width: float) -> str:
 
 def is_saved_window(center: float, width: float, saved: dict) -> bool:
     return math.isclose(center, saved["center"]) and math.isclose(width, saved["width"])
+
+
+def window_needs_reset(state, case_id: str, keys) -> bool:
+    """저장 창으로 다시 맞춰야 하면 True: 케이스가 바뀌었거나, 슬라이더 값(keys)이 세션에서 사라졌을 때.
+
+    Streamlit은 다른 페이지에 다녀오면 그 페이지 위젯의 값을 지운다. 케이스 기록만 보고 건너뛰면
+    슬라이더가 최솟값(C -1500 / W 10)으로 다시 만들어져 영상이 하얗게 보인다.
+    """
+    return state.get("viewer_win_case") != case_id or any(key not in state for key in keys)

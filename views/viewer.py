@@ -229,8 +229,9 @@ axial = plane == "axial"
 # ---------- 밝기·대비 (표시 창, 오른쪽) ----------
 # 화면 색 범위만 바꾼다. 필터·ROI 통계·화질 지표·저장 결과에는 영향이 없다
 saved_win = dw.saved_window(case)
-if st.session_state.get("viewer_win_case") != case_id:
-    # 케이스가 바뀌면 그 케이스가 저장된 창에서 다시 시작한다. 같은 케이스 안에서는 슬라이스·단면을 옮겨도 유지
+if dw.window_needs_reset(st.session_state, case_id, (WIN_CENTER_KEY, WIN_WIDTH_KEY)):
+    # 케이스가 바뀌거나 다른 메뉴에 다녀와 슬라이더 값이 지워졌으면 저장 창에서 다시 시작한다.
+    # 같은 케이스 안에서는 슬라이스·단면을 옮겨도 유지
     apply_window_preset("saved", saved_win)
     st.session_state["viewer_win_case"] = case_id
 with right.expander("밝기·대비 (W/L)"):
