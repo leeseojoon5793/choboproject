@@ -99,3 +99,46 @@ def lung_contours(mask: np.ndarray) -> dict:
             lines.append((xs, ys))
         contours[label] = lines
     return contours
+
+
+def overlay_contours(gray: np.ndarray, mask: np.ndarray) -> np.ndarray:
+    """회색 CT 영상 위에 좌우 폐 윤곽선을 그린 RGB 컬러 영상을 반환한다."""
+    if not isinstance(gray, np.ndarray) or gray.ndim != 2:
+        raise ValueError("회색 영상은 2차원 배열이어야 합니다.")
+
+    if gray.dtype != np.uint8:
+        raise ValueError("회색 영상은 uint8 형식이어야 합니다.")
+
+    _check_mask(mask)
+
+    if gray.shape != mask.shape:
+        raise ValueError("회색 영상과 폐 마스크의 크기가 다릅니다.")
+
+    # 회색 영상을 RGB 3채널로 변환한다.
+    output = cv2.cvtColor(gray, cv2.COLOR_GRAY2RGB)
+
+    contours = lung_contours(mask)
+
+    for label, lines in contours.items():
+        color_hex = LUNG_COLORS[label].lstrip("#")
+        color = tuple(
+            int(color_hex[index:index + 2], 16)
+            for index in (0, 2, 4)
+        )
+
+        for xs, ys in lines:
+            points = np.array(
+                list(zip(xs, ys)),
+                dtype=np.int32,
+            ).reshape((-1, 1, 2))
+
+            cv2.polylines(
+                output,
+                [points],
+                isClosed=True,
+                color=color,
+                thickness=2,
+                lineType=cv2.LINE_8,
+            )
+
+    return output

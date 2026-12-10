@@ -6,29 +6,50 @@ import numpy as np
 import streamlit.components.v1 as components
 
 
-def cine_html(images: list[np.ndarray], fps: int = 10) -> str:
-    """2D uint8 이미지 목록으로 독립 실행형 시네 플레이어 HTML을 생성한다."""
+def cine_html(
+    images: list[np.ndarray],
+    fps: int = 10,
+    start: int = 0,
+    max_size: int = 512,
+) -> str:
+    """2D 흑백 또는 RGB 컬러 영상 목록으로 시네 플레이어 HTML을 생성한다."""
     if not images:
         raise ValueError("이미지가 한 장 이상 필요합니다.")
+
+    if not isinstance(start, (int, np.integer)) or isinstance(start, bool):
+        raise ValueError("시작 프레임은 정수여야 합니다.")
+
+    if not 0 <= start < len(images):
+        raise ValueError("시작 프레임이 이미지 범위를 벗어났습니다.")
+
+    if (
+        not isinstance(max_size, (int, np.integer))
+        or isinstance(max_size, bool)
+        or max_size <= 0
+    ):
+        raise ValueError("최대 이미지 크기는 양의 정수여야 합니다.")
 
     frames = []
 
     for image in images:
-        if not isinstance(image, np.ndarray) or image.ndim != 2:
-            raise ValueError("각 이미지는 2차원 배열이어야 합니다.")
+        if not isinstance(image, np.ndarray) or image.ndim not in (2, 3):
+            raise ValueError("각 이미지는 2차원 또는 3차원 배열이어야 합니다.")
+
+        if image.ndim == 3 and image.shape[2] != 3:
+            raise ValueError("컬러 이미지는 RGB 3채널이어야 합니다.")
 
         if image.dtype != np.uint8:
             raise ValueError("각 이미지는 uint8 형식이어야 합니다.")
 
-        height, width = image.shape
+        height, width = image.shape[:2]
 
         if height == 0 or width == 0:
             raise ValueError("이미지 크기는 0일 수 없습니다.")
 
         max_dimension = max(height, width)
 
-        if max_dimension > 512:
-            scale = 512 / max_dimension
+        if max_dimension > max_size:
+            scale = max_size / max_dimension
             new_width = max(1, round(width * scale))
             new_height = max(1, round(height * scale))
 
@@ -37,6 +58,10 @@ def cine_html(images: list[np.ndarray], fps: int = 10) -> str:
                 (new_width, new_height),
                 interpolation=cv2.INTER_AREA,
             )
+
+        # OpenCV JPEG 인코더는 BGR을 사용하므로 RGB를 변환한다.
+        if image.ndim == 3:
+            image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
 
         success, encoded = cv2.imencode(
             ".jpg",
@@ -140,11 +165,11 @@ def cine_html(images: list[np.ndarray], fps: int = 10) -> str:
             type="range"
             min="0"
             max="{len(frames) - 1}"
-            value="0"
+            value="{start}"
         >
 
         <span class="counter" id="counter">
-            1 / {len(frames)}
+            {start + 1} / {len(frames)}
         </span>
 
         <select id="speed" aria-label="재생 속도">
@@ -161,14 +186,14 @@ def cine_html(images: list[np.ndarray], fps: int = 10) -> str:
 const frames = {frame_json};
 
 const frame = document.getElementById("frame");
-frame.src = frames[0];
+frame.src = frames[{start}];
 
 const position = document.getElementById("position");
 const counter = document.getElementById("counter");
 const toggle = document.getElementById("toggle");
 const speed = document.getElementById("speed");
 
-let current = 0;
+let current = {start};
 let timer = null;
 
 function showFrame(index) {{
@@ -237,7 +262,14 @@ def show_cine(
     images: list[np.ndarray],
     fps: int = 10,
     height: int = 500,
+    start: int = 0,
+    max_size: int = 512,
 ) -> None:
     """시네 플레이어를 Streamlit 화면에 표시한다."""
-    html = cine_html(images, fps=fps)
+    html = cine_html(
+        images,
+        fps=fps,
+        start=start,
+        max_size=max_size,
+    )
     components.html(html, height=height, scrolling=False)
