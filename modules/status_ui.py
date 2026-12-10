@@ -61,7 +61,6 @@ def status_panel(db, role, uid, case):
                 st.session_state[f"status_msg_{case_id}"] = (
                     f"{case_id}: {status_text(case['status'])} → {status_text(new_status)}"
                 )
-                st.session_state["open_case"] = case_id
                 st.rerun()
             else:
                 st.error(result)
