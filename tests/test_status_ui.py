@@ -21,3 +21,8 @@ def test_reviewer_buttons_only_on_own_case():
 
 def test_local_reviewer_matches_fake_login():
     assert list_reviewers(None)[0]["uid"] == "fake-reviewer"
+
+def test_admin_sees_resubmit_on_recheck():
+    case = {"status": "recheck", "created_by": "u-admin", "assignee": "u-rev"}
+    assert allowed_actions("admin", "u-admin", case) == ["received"]
+    assert allowed_actions("reviewer", "u-rev", case) == []

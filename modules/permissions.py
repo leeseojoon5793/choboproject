@@ -4,7 +4,7 @@ TRANSITIONS = {
     ("assigned", "in_review"): {"reviewer"},
     ("in_review", "done"): {"reviewer"},
     ("in_review", "recheck"): {"reviewer"},
-    ("recheck", "received"): {"register"},
+    ("recheck", "received"): {"register", "admin"},  # admin이 등록한 케이스도 다시 접수할 수 있게
     ("done", "in_review"): {"admin"},
 }
 
