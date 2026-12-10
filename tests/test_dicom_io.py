@@ -399,3 +399,17 @@ def test_long_decimals_fit_dicom_number_length():
     s = read_dicom(to_bytes(ds))
     assert s.pixel_spacing_mm == pytest.approx((1 / 3, 0.68359375), rel=1e-9)
     assert s.z_mm == pytest.approx(-123.45678901234567, abs=1e-9)
+
+
+def test_other_reader_sees_same_values(tmp_path):
+    # 다른 프로그램(lungmask가 쓰는 SimpleITK)으로 열어도 같은 HU·간격·위치가 나와야 한다
+    sitk = pytest.importorskip("SimpleITK")
+    hu = phantom_hu(64, noise=30, seed=1)
+    path = tmp_path / "a.dcm"
+    path.write_bytes(make_slice_bytes(hu=hu, pixel_spacing_mm=(0.6, 0.7), z_mm=-50.5))
+
+    image = sitk.ReadImage(str(path))
+
+    assert np.array_equal(sitk.GetArrayFromImage(image)[0].astype(np.float32), read_dicom(path).hu)
+    assert image.GetSpacing()[:2] == pytest.approx((0.7, 0.6))  # SimpleITK은 (열, 행) 순서
+    assert image.GetOrigin()[2] == pytest.approx(-50.5)
