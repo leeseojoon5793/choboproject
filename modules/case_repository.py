@@ -1,4 +1,3 @@
-import json
 from datetime import datetime, timezone
 from pathlib import Path
 from modules.case_validator import (
@@ -8,6 +7,9 @@ from modules.case_validator import (
     validate_image_file,
     validate_spacing_metadata,
 )
+from google.cloud.firestore_v1.base_query import FieldFilter
+
+from modules.json_store import load_json, save_json
 
 DEFAULT_DATA_DIR = Path("data")
 LOCAL_DB_PATH = DEFAULT_DATA_DIR / "cases_local.json"
@@ -40,23 +42,6 @@ def _to_db_relative_path(target_path: Path, base_dir: Path) -> str:
         return target_path.as_posix()
 
 
-def _load_json_dict(db_path: Path) -> dict:
-    if not db_path.exists():
-        return {}
-    try:
-        return json.loads(db_path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
-        return {}
-
-
-def _save_json_dict(records: dict, db_path: Path) -> None:
-    db_path.parent.mkdir(parents=True, exist_ok=True)
-    db_path.write_text(
-        json.dumps(records, ensure_ascii=False, indent=2),
-        encoding="utf-8",
-    )
-
-
 def register_slice(
     case_id: str,
     slice_index: int,
@@ -74,6 +59,8 @@ def register_slice(
     """
     if not isinstance(uploaded_by, str) or not uploaded_by.strip():
         raise CaseValidationError("업로드 사용자 ID(uploaded_by)를 입력해 주세요.")
+    # case_id가 그대로 폴더 이름이 되므로 직접 호출될 때도 형식을 확인한다 (../ 같은 경로 차단)
+    case_id = validate_case_id(case_id)
 
     img_info = validate_image_file(file_name, file_bytes)
 
@@ -96,7 +83,7 @@ def register_slice(
         if getattr(existing_snap, "exists", False):
             raise CaseValidationError(f"이미 등록된 슬라이스입니다: {image_id}")
     else:
-        local_images = _load_json_dict(images_db_path)
+        local_images = load_json(images_db_path)
         if image_id in local_images or saved_path.exists():
             raise CaseValidationError(f"이미 등록된 슬라이스입니다: {image_id}")
 
@@ -122,9 +109,9 @@ def register_slice(
         if firestore_client is not None:
             firestore_client.collection("images").document(image_id).set(image_doc)
         else:
-            local_images = _load_json_dict(images_db_path)
+            local_images = load_json(images_db_path)
             local_images[image_id] = image_doc
-            _save_json_dict(local_images, images_db_path)
+            save_json(images_db_path, local_images)
     except Exception:
         saved_path.unlink(missing_ok=True)
         raise
@@ -167,7 +154,7 @@ def register_case(
     db_path = Path(local_db_path) if local_db_path is not None else (base_dir / "cases_local.json")
     target_root = Path(image_dir) if image_dir is not None else (base_dir / "low_dose_images")
 
-    local_cases = {} if firestore_client is not None else _load_json_dict(db_path)
+    local_cases = {} if firestore_client is not None else load_json(db_path)
     cleaned_pixel_spacing, cleaned_slice_spacing = validate_spacing_metadata(
         pixel_spacing_mm, slice_spacing_mm
     )
@@ -207,7 +194,7 @@ def register_case(
         firestore_client.collection("cases").document(cleaned_id).set(case_data)
     else:
         local_cases[cleaned_id] = case_data
-        _save_json_dict(local_cases, db_path)
+        save_json(db_path, local_cases)
 
     # 2단계: 초기 슬라이스 등록 (실패 시 방금 저장한 cases 문서 롤백 삭제)
     if file_name is not None and file_bytes is not None:
@@ -227,9 +214,9 @@ def register_case(
             if firestore_client is not None:
                 firestore_client.collection("cases").document(cleaned_id).delete()
             else:
-                rollback_cases = _load_json_dict(db_path)
+                rollback_cases = load_json(db_path)
                 rollback_cases.pop(cleaned_id, None)
-                _save_json_dict(rollback_cases, db_path)
+                save_json(db_path, rollback_cases)
             raise
 
     return case_data
@@ -238,10 +225,14 @@ def register_case(
 def list_cases(
     firestore_client=None,
     local_db_path: Path | None = None,
+    created_by: str | None = None,
 ) -> list[dict]:
-    """Firestore 또는 로컬 JSON 저장소에서 전체 케이스 목록을 조회한다."""
+    """Firestore 또는 로컬 JSON 저장소에서 케이스 목록을 조회한다. created_by를 주면 그 사람이 등록한 것만."""
     if firestore_client is not None:
-        docs = firestore_client.collection("cases").stream()
+        query = firestore_client.collection("cases")
+        if created_by:
+            query = query.where(filter=FieldFilter("created_by", "==", created_by))
+        docs = query.stream()
         cases = []
         for doc in docs:
             data = doc.to_dict() if hasattr(doc, "to_dict") else dict(doc)
@@ -254,7 +245,7 @@ def list_cases(
         if local_db_path is not None
         else (get_base_data_dir() / "cases_local.json")
     )
-    local_cases = _load_json_dict(db_path)
+    local_cases = load_json(db_path)
     return list(local_cases.values())
 
 
@@ -269,7 +260,7 @@ def search_cases(
     local_db_path: Path | None = None,
 ) -> list[dict]:
     """키워드(case_id, title) 및 상태·부위·등록자·담당자·미배정 조건으로 케이스를 검색·필터링한다."""
-    cases = list_cases(firestore_client=firestore_client, local_db_path=local_db_path)
+    cases = list_cases(firestore_client=firestore_client, local_db_path=local_db_path, created_by=created_by)
     kw = keyword.strip().lower()
 
     results = []

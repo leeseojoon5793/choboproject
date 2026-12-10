@@ -20,7 +20,6 @@ def memo_panel(db, role, uid, case):
             try:
                 add_memo(role, uid, case, content, memo_type=memo_type, firestore_client=db)
                 st.success("저장했습니다.")
-                st.session_state["open_case"] = case["case_id"]
             except (ValueError, PermissionError) as e:
                 st.error(str(e))
 

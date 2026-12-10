@@ -1,8 +1,8 @@
-import json
 from datetime import datetime, timezone
 from pathlib import Path
 
 from modules.case_repository import search_cases
+from modules.json_store import load_json as _load, save_json as _save
 from modules.paths import get_data_dir
 from modules.permissions import can_change_status, can_view
 
@@ -11,18 +11,10 @@ def _now_utc_z() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def _load(path: Path) -> dict:
-    if not path.exists():
-        return {}
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
-def _save(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-
-
 def list_visible_cases(db, role, uid, local_db_path=None, **filters) -> list[dict]:
+    # 등록 담당은 본인 케이스만 볼 수 있으니 DB에서부터 본인 것만 읽는다 (권한 검사는 아래 can_view가 그대로 한다)
+    if role == "register":
+        filters["created_by"] = uid
     cases = search_cases(firestore_client=db, local_db_path=local_db_path, **filters)
     return [c for c in cases if can_view(role, uid, c)]
 

@@ -36,15 +36,21 @@ class FakeDoc:
 
 
 class FakeFirestore:
-    """collection(...).document(...).set(...)과 collection(...).stream()만 흉내 낸다."""
+    """collection(...).document(...).set(...)과 collection(...).where(filter=...).stream()만 흉내 낸다."""
 
     def __init__(self):
         self.data = {}
         self._collection = None
         self._doc_id = None
+        self._filter = None
 
     def collection(self, name):
         self._collection = name
+        self._filter = None
+        return self
+
+    def where(self, *, filter):
+        self._filter = filter
         return self
 
     def document(self, doc_id):
@@ -55,7 +61,10 @@ class FakeFirestore:
         self.data.setdefault(self._collection, {})[self._doc_id] = value
 
     def stream(self):
-        return [FakeDoc(k, v) for k, v in self.data.get(self._collection, {}).items()]
+        items = self.data.get(self._collection, {}).items()
+        if self._filter is not None:
+            items = [(k, v) for k, v in items if v.get(self._filter.field_path) == self._filter.value]
+        return [FakeDoc(k, v) for k, v in items]
 
 
 def test_saved_log_has_all_fields(tmp_path):
@@ -154,3 +163,12 @@ def test_firestore_save_and_list(tmp_path):
     assert list(db.data) == ["process_logs"]
     assert not (tmp_path / "logs.json").exists()
     assert list_process_logs("C001_000", firestore_client=db) == [saved]
+
+
+def test_firestore_list_queries_only_that_image(tmp_path):
+    db = FakeFirestore()
+    mine = save(tmp_path, image_id="C001_000", firestore_client=db)
+    save(tmp_path, image_id="C001_001", firestore_client=db)
+
+    assert list_process_logs("C001_000", firestore_client=db) == [mine]
+    assert (db._filter.field_path, db._filter.value) == ("image_id", "C001_000")

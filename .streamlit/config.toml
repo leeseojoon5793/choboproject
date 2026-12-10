@@ -17,3 +17,7 @@ secondaryBackgroundColor = "#1C2530"
 
 [client]
 toolbarMode = "minimal"
+
+[server]
+# 파일 하나당 MB. case_validator.MAX_FILE_SIZE_BYTES(20MB)와 맞춘다
+maxUploadSize = 20
