@@ -354,7 +354,11 @@ def _open_viewer_button(source_mode, best_candidate):
         "이 설정으로 영상 판독", type="primary", icon=":material/image:",
         help=open_help, key="recommend_open_viewer", width="stretch",
     ):
-        st.session_state[HANDOFF_KEY] = handoff_from_candidate(best_candidate, case_id, position)
+        try:
+            st.session_state[HANDOFF_KEY] = handoff_from_candidate(best_candidate, case_id, position)
+        except ValueError as e:  # 판독 화면 설정 범위가 바뀌어 넘길 수 없는 값이면 화면을 멈추지 않고 알린다
+            st.error(f"이 설정은 영상 판독으로 넘길 수 없습니다: {e}")
+            return
         if case_id is not None:
             st.session_state["selected_case_id"] = case_id
         st.switch_page("views/viewer.py")

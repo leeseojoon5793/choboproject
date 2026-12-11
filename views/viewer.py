@@ -208,13 +208,14 @@ with right:
         format_func=lambda cid: f"{cid} · {cases_by_id[cid].get('title', '')} ({status_text(cases_by_id[cid].get('status'))})",
     )
 case = cases_by_id[case_id]
+# 필터 추천에서 "이 설정으로 영상 판독"으로 넘어온 값. 아래에서 멈추더라도 다음 케이스에 남지 않게 먼저 꺼낸다
+handoff = st.session_state.pop(HANDOFF_KEY, None)
 slices = list_slices(case["case_id"], firestore_client=db)
 if not slices:
     right.info("이 케이스에 등록된 슬라이스가 없습니다.")
     st.stop()
 
-# 필터 추천에서 "이 설정으로 영상 판독"으로 넘어오면 그 필터·세부 설정(과 슬라이스)을 위젯보다 먼저 넣는다
-handoff = st.session_state.pop(HANDOFF_KEY, None)
+# 넘겨받은 필터·세부 설정(과 슬라이스)을 위젯보다 먼저 넣는다
 if handoff is not None:
     applied = apply_filter_handoff(st.session_state, handoff)
     if apply_slice_handoff(st.session_state, handoff, case_id, len(slices)):
