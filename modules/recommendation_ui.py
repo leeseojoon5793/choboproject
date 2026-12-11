@@ -12,6 +12,7 @@ from modules.case_service import list_visible_cases
 from modules.dicom_io import DicomError, apply_window, check_upload, window_of
 from modules.db import get_db_or_none
 from modules.image_source import load_slice, slice_info, slice_info_text
+from modules.recommend_handoff import HANDOFF_KEY, handoff_from_candidate
 from modules.slice_repository import list_slices
 from modules.ui import status_text
 
@@ -494,6 +495,23 @@ def show_recommendation():
                 img,
                 best_candidate
             )
+
+            # 추천 설정 그대로 영상 판독으로. 등록 케이스면 같은 케이스·슬라이스를 연다
+            if source_mode == "등록된 케이스":
+                case_id = st.session_state.get("recommend_case_id")
+                position = st.session_state.get(f"recommend_slice_{case_id}", 1)
+                open_help = "같은 케이스·슬라이스를 이 필터 설정으로 엽니다."
+            else:
+                case_id, position = None, None
+                open_help = "업로드한 파일은 케이스가 아니라서 필터 설정만 넘깁니다."
+            if st.button(
+                "이 설정으로 영상 판독", type="primary", icon=":material/image:",
+                help=open_help, key="recommend_open_viewer",
+            ):
+                st.session_state[HANDOFF_KEY] = handoff_from_candidate(best_candidate, case_id, position)
+                if case_id is not None:
+                    st.session_state["selected_case_id"] = case_id
+                st.switch_page("views/viewer.py")
 
             st.divider()
 
