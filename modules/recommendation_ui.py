@@ -12,6 +12,7 @@ from modules.case_service import list_visible_cases
 from modules.dicom_io import DicomError, apply_window, check_upload, window_of
 from modules.db import get_db_or_none
 from modules.image_source import load_slice, slice_info, slice_info_text
+from modules.recommend_handoff import HANDOFF_KEY, handoff_from_candidate
 from modules.slice_repository import list_slices
 from modules.ui import status_text
 
@@ -72,11 +73,6 @@ def initialize_flat_roi(img, file_id):
 def show_roi_inputs(img):
     height, width = img.shape
 
-    st.caption(
-        "관심 영역(ROI) 설정 · 평평한 영역은 자동 탐색되며, "
-        "병변 영역과 주변 영역은 직접 입력할 수 있습니다."
-    )
-
     if st.session_state.get("flat_roi_auto_failed", False):
         st.warning(
             "평평한 영역을 자동으로 찾지 못했습니다. "
@@ -101,7 +97,10 @@ def show_roi_inputs(img):
         "ROI 위치 조정",
         expanded=st.session_state.get("flat_roi_auto_failed", False)
     ):
-        st.caption("분석할 영역의 위치와 크기를 조정할 수 있습니다.")
+        st.caption(
+            "평평한 영역은 자동으로 찾고, 병변 영역과 주변 영역은 직접 입력합니다. "
+            "분석할 영역의 위치와 크기를 조정할 수 있습니다."
+        )
 
         for label, key in roi_configs:
             st.markdown(f"**{label}**")
@@ -160,7 +159,8 @@ def show_roi_inputs(img):
     )
 
 
-def show_roi_image(img, flat_roi, lesion_roi, background_roi):
+def show_roi_image(img, flat_roi, lesion_roi, background_roi, height=480, chart_key=None):
+    """영상과 세 ROI를 그린다. 원본·추천 결과를 같은 높이로 나란히 그릴 때도 쓴다."""
     colors = {
         "flat": "#00BFFF",
         "lesion": "#FF4444",
@@ -210,7 +210,7 @@ def show_roi_image(img, flat_roi, lesion_roi, background_roi):
         )
 
     fig.update_layout(
-        height=480,
+        height=height,
         margin=dict(l=0, r=0, t=10, b=0),
         paper_bgcolor="black",
         plot_bgcolor="black",
@@ -230,7 +230,8 @@ def show_roi_image(img, flat_roi, lesion_roi, background_roi):
     st.plotly_chart(
         fig,
         width="stretch",
-        config={"displayModeBar": False}
+        config={"displayModeBar": False},
+        key=chart_key,
     )
 
 
@@ -320,209 +321,170 @@ def _load_uploaded_image():
     return img, uploaded_file.file_id
 
 
-def show_recommendation():
-    st.header("영상 품질 알고리즘 추천")
+def _show_advanced_settings():
+    """추천 후보 범위. 접어 두고 필요할 때만 연다."""
+    with st.expander("고급 설정"):
+        median_ksizes = st.multiselect(
+            "Median 필터 크기", options=[3, 5, 7, 9], default=[3, 5, 7], key="median_ksizes"
+        )
+        gaussian_ksizes = st.multiselect(
+            "Gaussian 필터 크기", options=[3, 5, 7, 9], default=[3, 5, 7], key="gaussian_ksizes"
+        )
+        st.markdown("**Bilateral 필터 설정**")
+        bilateral_d = st.slider("필터 크기", min_value=1, max_value=15, value=9, step=2, key="bilateral_d")
+        bilateral_sigma_color = st.slider(
+            "밝기 차이 허용", min_value=10, max_value=150, value=75, key="bilateral_sigma_color"
+        )
+        bilateral_sigma_space = st.slider(
+            "거리 반영 정도", min_value=10, max_value=150, value=75, key="bilateral_sigma_space"
+        )
+    return median_ksizes, gaussian_ksizes, bilateral_d, bilateral_sigma_color, bilateral_sigma_space
 
-    st.caption("영상 특성에 맞는 필터 설정을 비교하고 추천합니다.")
 
-    source_mode = st.radio(
-        "영상 선택 방법",
-        ["등록된 케이스", "DICOM 업로드"],
-        horizontal=True,
-        key="recommend_source_mode",
-    )
-
+def _open_viewer_button(source_mode, best_candidate):
+    """추천 설정 그대로 영상 판독으로. 등록 케이스면 같은 케이스·슬라이스를 연다."""
     if source_mode == "등록된 케이스":
-        img, source_id = _load_registered_case_image()
+        case_id = st.session_state.get("recommend_case_id")
+        position = st.session_state.get(f"recommend_slice_{case_id}", 1)
+        open_help = "같은 케이스·슬라이스를 이 필터 설정으로 엽니다."
     else:
-        img, source_id = _load_uploaded_image()
+        case_id, position = None, None
+        open_help = "업로드한 파일은 케이스가 아니라서 필터 설정만 넘깁니다."
+    if st.button(
+        "이 설정으로 영상 판독", type="primary", icon=":material/image:",
+        help=open_help, key="recommend_open_viewer", width="stretch",
+    ):
+        try:
+            st.session_state[HANDOFF_KEY] = handoff_from_candidate(best_candidate, case_id, position)
+        except ValueError as e:  # 판독 화면 설정 범위가 바뀌어 넘길 수 없는 값이면 화면을 멈추지 않고 알린다
+            st.error(f"이 설정은 영상 판독으로 넘길 수 없습니다: {e}")
+            return
+        if case_id is not None:
+            st.session_state["selected_case_id"] = case_id
+        st.switch_page("views/viewer.py")
+
+
+def show_recommendation():
+    # 위쪽은 줄 수를 줄이고, 원본과 추천 결과 영상을 같은 줄·같은 높이에 나란히 둔다
+    st.subheader("영상 품질 알고리즘 추천", help="영상 특성에 맞는 필터 설정을 비교하고 추천합니다.")
+
+    mode_col, source_col = st.columns([1, 4], vertical_alignment="bottom")
+    with mode_col:
+        source_mode = st.radio(
+            "영상 선택 방법",
+            ["등록된 케이스", "DICOM 업로드"],
+            key="recommend_source_mode",
+        )
+    with source_col:
+        if source_mode == "등록된 케이스":
+            img, source_id = _load_registered_case_image()
+        else:
+            img, source_id = _load_uploaded_image()
 
     if img is None:
         return
 
     initialize_flat_roi(img, source_id)
 
-    left, right = st.columns([5, 4])
-
-    with left:
-        st.subheader("CT 영상")
-
+    roi_col, settings_col = st.columns(2)
+    with roi_col:
         flat_roi, lesion_roi, background_roi = show_roi_inputs(img)
+    with settings_col:
+        (median_ksizes, gaussian_ksizes, bilateral_d,
+         bilateral_sigma_color, bilateral_sigma_space) = _show_advanced_settings()
 
-        if flat_roi is None:
-            return
+    if flat_roi is None:
+        return
 
-        show_roi_image(
+    if (
+        st.session_state.get("flat_roi_auto_failed", False)
+        and not st.session_state.get("flat_roi_manual_confirmed", False)
+    ):
+        show_roi_image(img, flat_roi, lesion_roi, background_roi, chart_key="recommend_original")
+        st.info(
+            "평평한 영역을 자동으로 찾지 못했습니다. "
+            "위의 ROI 위치 조정에서 평평한 영역 좌표나 크기를 직접 수정한 후 "
+            "분석을 진행해 주세요."
+        )
+        return
+
+    if not median_ksizes and not gaussian_ksizes:
+        st.error("최소 하나의 Median 또는 Gaussian 필터를 선택해 주세요.")
+        return
+
+    try:
+        results = recommend_settings(
             img,
-            flat_roi,
-            lesion_roi,
-            background_roi
+            flat_roi=flat_roi,
+            lesion_roi=lesion_roi,
+            background_roi=background_roi,
+            median_ksizes=tuple(median_ksizes),
+            gaussian_ksizes=tuple(gaussian_ksizes),
+            bilateral_d=bilateral_d,
+            bilateral_sigma_color=bilateral_sigma_color,
+            bilateral_sigma_space=bilateral_sigma_space
         )
+        if not results:
+            st.error("추천 결과가 없습니다.")
+            return
 
-        st.caption(
-            f"영상 크기: {img.shape[1]} × {img.shape[0]} px"
+        best = results[0]
+        candidates = generate_candidates(
+            tuple(median_ksizes),
+            tuple(gaussian_ksizes),
+            bilateral_d,
+            bilateral_sigma_color,
+            bilateral_sigma_space
         )
+        best_candidate = next(
+            candidate for candidate in candidates
+            if candidate["이름"] == best["설정"]
+        )
+        best_img = apply_candidate(img, best_candidate)
+    except (ValueError, StopIteration) as e:
+        st.error(f"품질 평가 오류: {e}")
+        return
 
+    if best_candidate["filter"] == "bilateral":
+        display_name = f"양측 필터 · 주변 범위 {best_candidate['d']}"
+    else:
+        display_name = best["설정"]
+
+    # 추천 요약 한 줄: 이름 · 점수 · 잡음 감소율 · 경계 보존율 · 판독으로 열기
+    name_col, score_col, noise_col, edge_col, open_col = st.columns(
+        [3, 1.2, 1.2, 1.2, 2], vertical_alignment="center"
+    )
+    name_col.metric("추천 알고리즘", display_name)
+    score_col.metric(
+        "추천 점수", f"{best['점수']:.2f}점",
+        help="잡음 감소율과 경계 보존율을 각각 최대 50점씩 반영합니다.",
+    )
+    noise_col.metric("잡음 감소율", f"{best['잡음 감소율'] * 100:.2f}%")
+    edge_col.metric(
+        "경계 보존율", f"{best['경계 보존율'] * 100:.2f}%",
+        help=(
+            "100%를 넘으면 필터 적용 후 경계 대비가 처리 전보다 커졌다는 뜻입니다."
+            if best["경계 보존율"] > 1.0 else None
+        ),
+    )
+    with open_col:
+        _open_viewer_button(source_mode, best_candidate)
+
+    # 원본과 추천 결과를 같은 높이로 나란히 (같은 ROI를 겹쳐 그려 비교하기 쉽게)
+    left, right = st.columns(2)
+    with left:
+        st.caption(f"원본 · {img.shape[1]} × {img.shape[0]} px")
+        show_roi_image(img, flat_roi, lesion_roi, background_roi, chart_key="recommend_original")
     with right:
-        st.subheader("알고리즘 추천")
+        st.caption(f"추천 필터 적용 · {display_name}")
+        show_roi_image(best_img, flat_roi, lesion_roi, background_roi, chart_key="recommend_result")
 
-        if (
-            st.session_state.get("flat_roi_auto_failed", False)
-            and not st.session_state.get(
-                "flat_roi_manual_confirmed", False
-            )
-        ):
-            st.info(
-                "평평한 영역을 자동으로 찾지 못했습니다. "
-                "왼쪽의 평평한 영역 ROI 좌표나 크기를 직접 수정한 후 "
-                "분석을 진행해 주세요."
-            )
-            return
-
-        with st.expander("고급 설정"):
-            median_ksizes = st.multiselect(
-                "Median 필터 크기",
-                options=[3, 5, 7, 9],
-                default=[3, 5, 7],
-                key="median_ksizes"
-            )
-
-            gaussian_ksizes = st.multiselect(
-                "Gaussian 필터 크기",
-                options=[3, 5, 7, 9],
-                default=[3, 5, 7],
-                key="gaussian_ksizes"
-            )
-
-            st.markdown("**Bilateral 필터 설정**")
-
-            bilateral_d = st.slider(
-                "필터 크기",
-                min_value=1,
-                max_value=15,
-                value=9,
-                step=2,
-                key="bilateral_d"
-            )
-
-            bilateral_sigma_color = st.slider(
-                "밝기 차이 허용",
-                min_value=10,
-                max_value=150,
-                value=75,
-                key="bilateral_sigma_color"
-            )
-
-            bilateral_sigma_space = st.slider(
-                "거리 반영 정도",
-                min_value=10,
-                max_value=150,
-                value=75,
-                key="bilateral_sigma_space"
-            )
-
-        if not median_ksizes and not gaussian_ksizes:
-            st.error(
-                "최소 하나의 Median 또는 Gaussian 필터를 선택해 주세요."
-            )
-            return
-
-        try:
-            results = recommend_settings(
-                img,
-                flat_roi=flat_roi,
-                lesion_roi=lesion_roi,
-                background_roi=background_roi,
-                median_ksizes=tuple(median_ksizes),
-                gaussian_ksizes=tuple(gaussian_ksizes),
-                bilateral_d=bilateral_d,
-                bilateral_sigma_color=bilateral_sigma_color,
-                bilateral_sigma_space=bilateral_sigma_space
-            )
-
-            if not results:
-                st.error("추천 결과가 없습니다.")
-                return
-
-            best = results[0]
-
-            candidates = generate_candidates(
-                tuple(median_ksizes),
-                tuple(gaussian_ksizes),
-                bilateral_d,
-                bilateral_sigma_color,
-                bilateral_sigma_space
-            )
-
-            best_candidate = next(
-                candidate for candidate in candidates
-                if candidate["이름"] == best["설정"]
-            )
-
-            if best_candidate["filter"] == "bilateral":
-                display_name = (
-                    f"양측 필터 · 주변 범위 {best_candidate['d']}"
-                )
-            else:
-                display_name = best["설정"]
-
-            st.markdown("**추천 알고리즘**")
-            st.markdown(f"### {display_name}")
-
-            score_col, noise_col, edge_col = st.columns(3)
-
-            with score_col:
-                st.caption("추천 점수")
-                st.write(f"{best['점수']:.2f}점")
-
-            with noise_col:
-                st.caption("잡음 감소율")
-                st.write(f"{best['잡음 감소율'] * 100:.2f}%")
-
-            with edge_col:
-                st.caption("경계 보존율")
-                st.write(f"{best['경계 보존율'] * 100:.2f}%")
-
-            if best["경계 보존율"] > 1.0:
-                st.caption(
-                    "경계 보존율이 100%를 초과했습니다. "
-                    "필터 적용 후 경계 대비가 처리 전보다 "
-                    "커졌다는 뜻입니다."
-                )
-
-            best_img = apply_candidate(
-                img,
-                best_candidate
-            )
-
-            st.divider()
-
-            st.markdown("**추천 필터 적용 결과**")
-
-            st.image(
-                best_img,
-                caption="추천 필터 적용 영상",
-                clamp=True,
-                width="stretch"
-            )
-
-            with st.expander("전체 알고리즘 비교"):
-                st.dataframe(
-                    results,
-                    width="stretch",
-                    hide_index=True,
-                    column_config={
-                        "설정": st.column_config.TextColumn(
-                            "설정",
-                            width="large"
-                        )
-                    }
-                )
-
-            st.caption(
-                "추천 점수는 잡음 감소율과 경계 보존율을 "
-                "각각 최대 50점씩 반영합니다."
-            )
-
-        except (ValueError, StopIteration) as e:
-            st.error(f"품질 평가 오류: {e}")
+    with st.expander("전체 알고리즘 비교"):
+        st.dataframe(
+            results,
+            width="stretch",
+            hide_index=True,
+            column_config={
+                "설정": st.column_config.TextColumn("설정", width="large")
+            }
+        )

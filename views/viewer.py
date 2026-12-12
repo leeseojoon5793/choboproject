@@ -17,6 +17,7 @@ from modules.auth import require_login
 from modules.case_service import list_visible_cases
 from modules.cine import RESLICE_STEP, cine_frame_position, cine_start_frame, show_cine
 from modules.case_selection import pick_case_id
+from modules.recommend_handoff import HANDOFF_KEY, apply_filter_handoff, apply_slice_handoff
 from modules.db import get_db_or_none
 from modules import display_window as dw
 from modules.lung_overlay import (
@@ -207,10 +208,19 @@ with right:
         format_func=lambda cid: f"{cid} · {cases_by_id[cid].get('title', '')} ({status_text(cases_by_id[cid].get('status'))})",
     )
 case = cases_by_id[case_id]
+# 필터 추천에서 "이 설정으로 영상 판독"으로 넘어온 값. 아래에서 멈추더라도 다음 케이스에 남지 않게 먼저 꺼낸다
+handoff = st.session_state.pop(HANDOFF_KEY, None)
 slices = list_slices(case["case_id"], firestore_client=db)
 if not slices:
     right.info("이 케이스에 등록된 슬라이스가 없습니다.")
     st.stop()
+
+# 넘겨받은 필터·세부 설정(과 슬라이스)을 위젯보다 먼저 넣는다
+if handoff is not None:
+    applied = apply_filter_handoff(st.session_state, handoff)
+    if apply_slice_handoff(st.session_state, handoff, case_id, len(slices)):
+        applied += f" · 슬라이스 {st.session_state[f'slice_{case_id}']}"
+    st.toast(f"필터 추천 설정을 적용했습니다: {applied}", icon=":material/tune:")
 
 # ---------- 단면 선택 (오른쪽) ----------
 # 간격 정보(pixel_spacing_mm, slice_spacing_mm)가 있는 연속 시리즈만 관상·시상면을 연다
@@ -359,17 +369,18 @@ if context_changed:
 
 # ---------- 필터 선택 (오른쪽) ----------
 with right:
-    key = st.selectbox("필터", list(ALGORITHMS), format_func=lambda k: ALGORITHMS[k]["label"])
+    key = st.selectbox("필터", list(ALGORITHMS), format_func=lambda k: ALGORITHMS[k]["label"], key="viewer_filter")
     params = {}
     with st.expander("필터 세부 설정"):
         for name, spec in ALGORITHMS[key]["params"].items():
             label = spec.get("label", name)
+            # 기본값은 세션에 먼저 넣는다. 필터 추천에서 넘어온 값이 있으면 그 값을 그대로 쓴다
+            st.session_state.setdefault(f"{key}_{name}", spec["default"])
             if isinstance(spec["default"], bool):
-                params[name] = st.checkbox(label, value=spec["default"], key=f"{key}_{name}")
+                params[name] = st.checkbox(label, key=f"{key}_{name}")
             else:
                 params[name] = st.slider(
-                    label, min_value=spec["min"], max_value=spec["max"],
-                    value=spec["default"], step=spec["step"], key=f"{key}_{name}",
+                    label, min_value=spec["min"], max_value=spec["max"], step=spec["step"], key=f"{key}_{name}",
                 )
         # 선택 기능: 8비트 대신 DICOM HU에 바로 필터 적용. 기본은 8비트(실험 수치와 같은 방식)
         if not supports_hu(key):
