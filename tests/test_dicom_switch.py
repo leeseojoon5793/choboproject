@@ -58,12 +58,18 @@ def test_lung_seg_experiment_reference_uses_raw_hu(tmp_path, monkeypatch, capsys
         return (hu > -500).astype(np.uint8)
 
     monkeypatch.setattr(exp, "segment_lungs_hu", fake_hu)
-    monkeypatch.setattr(exp, "segment_lungs", lambda img: (img > 100).astype(np.uint8))
+    monkeypatch.setattr(
+        exp,
+        "window_to_hu",
+        lambda img: img.astype(np.float32),
+    )
     monkeypatch.setattr(exp, "save_difference_image", lambda *a, **k: None)
-    exp.main(_pair_folder(tmp_path))
-    # 척추(700 HU)는 폐 창(최대 150 HU)이면 잘리는 값. 기준 마스크에는 그대로 들어갔다
-    assert seen and max(seen) >= 700
 
+    exp.main(_pair_folder(tmp_path))
+
+    # 척추(700 HU)는 폐 창(최대 150 HU)이면 잘리는 값.
+    # 기준 마스크에는 그대로 들어갔다.
+    assert seen and max(seen) >= 700
 
 def test_build_mask_from_dicom_series(tmp_path, monkeypatch):
     from modules.case_repository import register_case_series

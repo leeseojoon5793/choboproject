@@ -28,9 +28,9 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from algorithms.lung_seg import mask_agreement, segment_lungs, segment_lungs_hu
+from algorithms.lung_seg import mask_agreement, segment_lungs_hu
 from algorithms.registry import run_algorithm
-from modules.dicom_io import read_dicom
+from modules.dicom_io import read_dicom, window_to_hu
 from experiments.psnr_filters import (
     SETTINGS,
     find_pairs,
@@ -111,7 +111,7 @@ def main(folder: Path) -> None:
             else:
                 processed = run_algorithm(key, low, params)
 
-            candidate_mask = segment_lungs(processed)
+            candidate_mask = segment_lungs_hu(window_to_hu(processed))
             result = mask_agreement(reference_mask, candidate_mask)
 
             dice_values.append(result["dice"])
