@@ -295,9 +295,9 @@ AI 관련 테스트는 실제 모델 대신 가짜 모델을 끼워서 입출력
 
 ## 서버 배포
 
-JCloud Ubuntu 인스턴스에서 systemd 서비스(`choboproject`)로 Streamlit을 8080 포트에 실행합니다. develop 브랜치가 반영되어 있습니다.
+JCloud Ubuntu 인스턴스에서 systemd 서비스(`choboproject`)로 Streamlit을 8080 포트에 실행합니다. 서버는 **main 브랜치**를 반영합니다(v1.0.0부터. 그 전에는 develop).
 
-develop에 새 PR이 머지되면 서버에서 아래 명령으로 반영합니다.
+develop → main 릴리스 PR이 머지되면 서버에서 아래 명령으로 반영합니다.
 
 ```
 cd ~/choboproject
@@ -319,6 +319,7 @@ journalctl -u choboproject -n 50 --no-pager
 
 - 브랜치: Gitflow (`main` / `develop` / `feature/*`). `main`과 `develop`에 직접 커밋하지 않습니다.
 - 작업 순서: Issue 생성 → `feature/*` 브랜치 → PR(develop 대상) → 리뷰어 Approve → PR 작성자가 머지 → 브랜치 삭제
+- 릴리스: Issue 생성 → develop → main PR → 리뷰어 Approve → 머지 커밋으로 머지(develop 브랜치는 지우지 않음) → main에 `vX.Y.Z` 태그 → 서버 배포
 - 커밋 메시지: `feat`, `fix`, `docs`, `style`, `refactor`, `test`, `chore` + 한 줄 설명 + Issue 번호
   예) `feat: 역할별 케이스 상태 변경 화면 추가 (#30)`
 
